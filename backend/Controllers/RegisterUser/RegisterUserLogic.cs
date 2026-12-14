@@ -1,0 +1,51 @@
+using Relay.Data;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Relay.Data.Models;
+using Relay.Middleware;
+
+namespace Relay.Controllers.RegisterUser
+{
+    public class RegisterUserLogic(
+        RelayDbContext db,
+        IPasswordHasher<User> passwordHasher,
+        SecretGenerator secretGenerator)
+    {
+        private const int SqliteConstraintUnique = 2067;
+
+        public virtual async Task<RegisterUserResponseDTO> CreateUser(
+            RegisterUserRequestDTO request
+        )
+        {
+            try
+            {
+                var newApiKey = secretGenerator.GenerateApiKey();
+
+                User newUser = new()
+                {
+                    Id = Guid.NewGuid(),
+                    Email = request.Email,
+                    PasswordHash = string.Empty,
+                    ApiKeyHash = secretGenerator.HashApiKey(newApiKey)
+
+                };
+                newUser.PasswordHash = passwordHasher.HashPassword(newUser, request.Password);
+
+                db.Users.Add(newUser);
+                await db.SaveChangesAsync();
+                return new RegisterUserResponseDTO
+                {
+                    ApiKey = newApiKey
+                };
+            }
+            catch (DbUpdateException ex) when (
+                ex.InnerException is SqliteException { SqliteExtendedErrorCode: SqliteConstraintUnique })
+            {
+                //fix later
+                throw;
+            }
+
+        }
+    }
+}

@@ -1,0 +1,386 @@
+import { destinationPath } from '../paths'
+import { isAxiosError } from 'axios'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import type {
+  CreateDestinationResponse,
+  Destination,
+} from '../api/contracts'
+import CopyableValue from '../components/CopyableValue'
+import {
+  createDestination,
+  archiveDestination,
+  getDestinationList,
+  toggleDestinationActivity,
+} from '../services/destinationService'
+
+function DestinationsPage() {
+  const [destinations, setDestinations] = useState<Destination[]>([])
+  const [created, setCreated] = useState<CreateDestinationResponse | null>(null)
+  const [url, setUrl] = useState('')
+  const [eventType, setEventType] = useState('')
+  const [formError, setFormError] = useState('')
+  const [activityErrorId, setActivityErrorId] = useState<string | null>(null)
+  const [archiveError, setArchiveError] = useState('')
+  const [archiveMessage, setArchiveMessage] = useState('')
+  const [listState, setListState] = useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  )
+  const [listRequest, setListRequest] = useState(0)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [archivingId, setArchivingId] = useState<string | null>(null)
+  const [updatingId, setUpdatingId] = useState<string | null>(null)
+  const createButton = useRef<HTMLButtonElement>(null)
+  const createDialog = useRef<HTMLDialogElement>(null)
+  const dialogHeading = useRef<HTMLHeadingElement>(null)
+  const urlInput = useRef<HTMLInputElement>(null)
+  const eventTypeInput = useRef<HTMLInputElement>(null)
+  const savedHeading = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getDestinationList(controller.signal)
+      .then((response) => {
+        if (controller.signal.aborted) return
+        setDestinations(response)
+        setListState('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setListState('error')
+      })
+    return () => controller.abort()
+  }, [listRequest])
+
+  useEffect(() => {
+    if (created) dialogHeading.current?.focus()
+  }, [created])
+
+  function openCreateDialog() {
+    createDialog.current?.showModal()
+    urlInput.current?.focus()
+  }
+
+  function handleCreateDialogClose() {
+    setCreated(null)
+    setFormError('')
+    createButton.current?.focus()
+  }
+
+  function retryList() {
+    savedHeading.current?.focus()
+    setListState('loading')
+    setListRequest((current) => current + 1)
+  }
+
+  async function handleArchive(
+    destinationId: string,
+    button: HTMLButtonElement,
+  ) {
+    if (
+      archivingId !== null ||
+      updatingId === destinationId ||
+      listState === 'loading'
+    )
+      return
+
+    setArchiveError('')
+    setArchiveMessage('')
+    setArchivingId(destinationId)
+    try {
+      await archiveDestination(destinationId)
+
+      if (document.activeElement === button) createButton.current?.focus()
+      setDestinations((current) =>
+        current.filter((destination) => destination.id !== destinationId),
+      )
+      setArchiveMessage('Destination archived.')
+    } catch {
+      setArchiveError('Unable to archive the destination. Try again.')
+    } finally {
+      setArchivingId(null)
+    }
+  }
+
+  async function handleSubmission(event: React.SubmitEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (isSubmitting || listState === 'loading') return
+
+    setFormError('')
+    const destinationUrl = url.trim()
+    const trimmedEventType = eventType.trim()
+
+    if (!destinationUrl) {
+      setFormError('Enter an endpoint URL.')
+      urlInput.current?.focus()
+      return
+    }
+    if (!trimmedEventType) {
+      setFormError('Enter an event type.')
+      eventTypeInput.current?.focus()
+      return
+    }
+
+    setIsSubmitting(true)
+    try {
+      const destination = await createDestination({
+        url: destinationUrl,
+        eventType: trimmedEventType,
+      })
+      const { signingSecret, ...savedDestination } = destination
+      setDestinations((current) => [...current, savedDestination])
+      setCreated({ ...savedDestination, signingSecret })
+      setUrl('')
+      setEventType('')
+    } catch (error) {
+      const urlError = isAxiosError<{ errors?: { url?: string[] } }>(error)
+        ? error.response?.data?.errors?.url?.[0]
+        : undefined
+      setFormError(urlError ?? 'Unable to add the destination. Try again.')
+      if (urlError) urlInput.current?.focus()
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function handleActivityChange(id: string) {
+    if (updatingId !== null || archivingId === id || listState === 'loading')
+      return
+
+    setActivityErrorId(null)
+    setUpdatingId(id)
+    try {
+      const response = await toggleDestinationActivity(id)
+      setDestinations((current) =>
+        current.map((destination) =>
+          destination.id === id
+            ? { ...destination, isActive: response.isActive }
+            : destination,
+        ),
+      )
+    } catch {
+      setActivityErrorId(id)
+    } finally {
+      setUpdatingId(null)
+    }
+  }
+
+  return (
+    <main className="workspace-page">
+      <header className="workspace-heading">
+        <div className="page-heading">
+          <h1>Destinations</h1>
+          <p>Choose where Relay sends your webhook events.</p>
+        </div>
+        <button
+          className="button button-primary"
+          type="button"
+          ref={createButton}
+          aria-haspopup="dialog"
+          onClick={openCreateDialog}
+        >
+          Add destination
+        </button>
+      </header>
+      <dialog
+        className="panel destination-dialog"
+        ref={createDialog}
+        aria-labelledby="add-destination"
+        onCancel={(event) => {
+          if (isSubmitting) event.preventDefault()
+        }}
+        onClose={handleCreateDialogClose}
+      >
+        <h2 id="add-destination" ref={dialogHeading} tabIndex={-1}>
+          {created ? 'Destination added' : 'Add destination'}
+        </h2>
+        {created ? (
+          <div className="destination-secret">
+            <p>
+              Save this signing secret to verify webhook signatures for{' '}
+              <strong>{created.eventType}</strong>.
+            </p>
+            <CopyableValue value={created.signingSecret} label="signing secret">
+              <code className="destination-endpoint">
+                {created.signingSecret}
+              </code>
+            </CopyableValue>
+            <div className="destination-dialog-actions">
+              <button
+                className="button button-primary"
+                type="button"
+                onClick={() => createDialog.current?.close()}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className="form-stack" onSubmit={handleSubmission}>
+            <label className="field" htmlFor="urlInput">
+              Endpoint URL
+              <input
+                ref={urlInput}
+                id="urlInput"
+                type="url"
+                value={url}
+                placeholder="https://example.com/webhook"
+                required
+                onChange={(event) => setUrl(event.target.value)}
+              />
+            </label>
+            <label className="field" htmlFor="eventTypeInput">
+              Event type
+              <input
+                ref={eventTypeInput}
+                id="eventTypeInput"
+                type="text"
+                value={eventType}
+                placeholder="order.created"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                onChange={(event) => setEventType(event.target.value)}
+              />
+            </label>
+            {formError && (
+              <p className="form-error" role="alert">
+                {formError}
+              </p>
+            )}
+            <div className="destination-dialog-actions">
+              <button
+                className="button button-secondary"
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => createDialog.current?.close()}
+              >
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={listState === 'loading' || isSubmitting}
+              >
+                {isSubmitting ? 'Adding…' : 'Add destination'}
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
+
+      <section
+        className="panel workspace-panel destination-saved"
+        aria-labelledby="saved-destinations"
+      >
+        <header className="workspace-panel-heading">
+          <h2 id="saved-destinations" ref={savedHeading} tabIndex={-1}>
+            Saved destinations
+          </h2>
+          {listState === 'ready' && destinations.length > 0 && (
+            <p>{destinations.length} saved</p>
+          )}
+        </header>
+        {listState === 'loading' && (
+          <p className="content-state content-state-loading" role="status">
+            Loading destinations…
+          </p>
+        )}
+        {listState === 'error' && (
+          <div className="content-state content-state-error">
+            <p role="alert">Unable to load saved destinations.</p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={retryList}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        {archiveError && (
+          <p className="form-error" role="alert">
+            {archiveError}
+          </p>
+        )}
+        <p className="form-success" role="status">
+          {archiveMessage}
+        </p>
+        {listState === 'ready' && destinations.length === 0 && (
+          <p className="content-state">No destinations yet.</p>
+        )}
+        {destinations.length > 0 && (
+          <div>
+            <div className="destination-list-columns" aria-hidden="true">
+              <span>Endpoint</span>
+              <span>Status</span>
+            </div>
+            <ul
+              className="destination-list"
+              aria-labelledby="saved-destinations"
+            >
+              {destinations.map((destination) => (
+                <li key={destination.id}>
+                  <div className="destination-list-info">
+                    <Link to={destinationPath(destination.id)}>
+                      {destination.url}
+                    </Link>
+                    <code>{destination.eventType}</code>
+                  </div>
+
+                  <button
+                    className="destination-activity"
+                    type="button"
+                    role="switch"
+                    aria-checked={destination.isActive}
+                    aria-label={`Active status for ${destination.url} (${destination.eventType})`}
+                    aria-disabled={
+                      updatingId !== null ||
+                      archivingId === destination.id ||
+                      listState === 'loading' ||
+                      undefined
+                    }
+                    onClick={() => handleActivityChange(destination.id)}
+                  >
+                    <span
+                      className="destination-activity-track"
+                      aria-hidden="true"
+                    />
+                    {updatingId === destination.id
+                      ? 'Saving…'
+                      : destination.isActive
+                        ? 'Active'
+                        : 'Inactive'}
+                  </button>
+
+                  <button
+                    className="button button-danger"
+                    type="button"
+                    aria-label={`Archive ${destination.url} for ${destination.eventType}`}
+                    aria-disabled={
+                      archivingId !== null ||
+                      updatingId === destination.id ||
+                      listState === 'loading' ||
+                      undefined
+                    }
+                    onClick={(event) =>
+                      handleArchive(destination.id, event.currentTarget)
+                    }
+                  >
+                    {archivingId === destination.id ? 'Archiving…' : 'Archive'}
+                  </button>
+                  {activityErrorId === destination.id && (
+                    <p className="form-error" role="alert">
+                      Couldn't update this destination's status. Try again.
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    </main>
+  )
+}
+
+export default DestinationsPage

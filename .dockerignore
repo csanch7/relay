@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+.git/
+.vscode/
+**/node_modules/
+frontend/dist/
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/appsettings.*.local.json
+**/secrets.json
+.env
+.env.*
+**/.env
+**/.env.*

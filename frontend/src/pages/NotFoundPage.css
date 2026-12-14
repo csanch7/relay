@@ -1,0 +1,119 @@
+.not-found-page {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-block-size: 100svh;
+  background: var(--surface);
+}
+
+.not-found-copy {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  justify-self: center;
+  gap: 1rem;
+  inline-size: min(100%, 37rem);
+  padding: clamp(1.75rem, 5vw, 4.5rem);
+}
+
+.not-found-copy h1 {
+  max-inline-size: 11ch;
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.not-found-copy p {
+  max-inline-size: 32ch;
+  color: var(--muted);
+}
+
+.not-found-link {
+  gap: 0.65rem;
+  margin-block-start: 0.625rem;
+}
+
+.not-found-art {
+  --grid-line: color-mix(in srgb, var(--art-ink) 17%, transparent);
+
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+  padding: 2rem;
+  border-inline-start: 1px solid var(--border);
+  background-color: var(--art-bg);
+  background-image:
+    radial-gradient(ellipse at center, var(--art-bg), transparent 75%),
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-position: center;
+  background-size:
+    auto,
+    1.5rem 1.5rem,
+    1.5rem 1.5rem;
+  color: var(--art-ink);
+}
+
+.not-found-code {
+  font-size: clamp(7rem, 17vw, 15rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 0.9;
+  letter-spacing: -0.035em;
+  padding-inline-end: 0.035em;
+}
+
+.not-found-route {
+  display: flex;
+  align-items: center;
+  inline-size: min(100%, clamp(12rem, 31vw, 25rem));
+}
+
+.not-found-packet {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  flex: none;
+  border-radius: 0.2rem;
+  background: currentColor;
+  box-shadow: 0 0 0 0.25rem color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.not-found-route-line {
+  flex: 1;
+  border-block-start: 2px dashed currentColor;
+}
+
+.not-found-route-end {
+  display: grid;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  flex: none;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: var(--art-bg);
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+@media (max-width: 48rem) {
+  .not-found-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .not-found-copy h1 {
+    max-inline-size: none;
+  }
+
+  .not-found-art {
+    grid-row: 1;
+    min-block-size: clamp(12rem, 42svh, 25rem);
+    border-inline-start: 0;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .not-found-code {
+    font-size: clamp(5rem, 19vw, 10rem);
+  }
+}

@@ -1,0 +1,104 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import CopyableValue from '../components/CopyableValue'
+import { rotateApiKey } from '../services/authService'
+
+function SettingsPage() {
+  const [apiKey, setApiKey] = useState<string>('')
+  const [error, setError] = useState<string>('')
+  const [isRotating, setIsRotating] = useState(false)
+
+  async function handleRotateApiKey() {
+    if (isRotating) return
+
+    setError('')
+    setIsRotating(true)
+    try {
+      const response = await rotateApiKey()
+      setApiKey(response.apiKey)
+    } catch {
+      setError('Unable to confirm rotation. Try again.')
+    } finally {
+      setIsRotating(false)
+    }
+  }
+  return (
+    <main className="workspace-page">
+      <header className="page-heading">
+        <h1>Settings</h1>
+      </header>
+      <section
+        className="panel workspace-panel"
+        aria-labelledby="api-key-heading"
+      >
+        <header className="workspace-panel-heading">
+          <div className="settings-panel-description">
+            <h2 id="api-key-heading">API key</h2>
+            <p id="rotate-api-key-help">
+              Rotating immediately revokes your current key. Update any
+              integrations that use it.
+            </p>
+          </div>
+          <button
+            className="button button-primary"
+            type="button"
+            aria-describedby="rotate-api-key-help"
+            disabled={isRotating}
+            onClick={handleRotateApiKey}
+          >
+            {isRotating ? 'Rotating…' : 'Rotate API key'}
+          </button>
+        </header>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        {apiKey && (
+          <>
+            <p className="form-success" role="status">
+              API key rotated. Save the new key somewhere secure.
+            </p>
+            <div className="field" role="group" aria-labelledby="new-api-key">
+              <p id="new-api-key">New API key</p>
+              <CopyableValue key={apiKey} value={apiKey} label="API key">
+                <code className="destination-endpoint rotated-api-key">
+                  {apiKey}
+                </code>
+              </CopyableValue>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section
+        className="panel workspace-panel"
+        aria-labelledby="signed-destinations-heading"
+      >
+        <header className="workspace-panel-heading">
+          <div className="settings-panel-description">
+            <h2 id="signed-destinations-heading">Signed destinations</h2>
+            <p>Review the signing information for your webhook endpoints.</p>
+          </div>
+          <Link className="button button-secondary" to="/signed-destinations">
+            View endpoints
+          </Link>
+        </header>
+      </section>
+
+      <section className="panel workspace-panel" aria-labelledby="docs-heading">
+        <header className="workspace-panel-heading">
+          <div className="settings-panel-description">
+            <h2 id="docs-heading">Developer docs</h2>
+            <p>Code examples and webhook verification.</p>
+          </div>
+          <Link className="button button-secondary" to="/docs">
+            Open docs
+          </Link>
+        </header>
+      </section>
+    </main>
+  )
+}
+
+export default SettingsPage

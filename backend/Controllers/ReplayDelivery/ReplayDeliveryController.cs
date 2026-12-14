@@ -1,0 +1,34 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Relay.Controllers.ReplayDelivery
+{
+    [Authorize]
+    [ApiController]
+    [Route("")]
+    public class ReplayDeliveryController(ReplayDeliveryLogic replayDeliveryLogic) : ControllerBase
+    {
+        [HttpPost("deliveries/{id:guid}/replay")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        public async Task<ActionResult> ReplayDeliveryHandler(
+            Guid id, CancellationToken cancellationToken)
+        {
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            {
+                return Unauthorized();
+            }
+
+            var result = await replayDeliveryLogic.ReplayDeliveryAsync(userId, id, cancellationToken);
+            return result switch
+            {
+                ReplayResult.Accepted => Accepted(),
+                ReplayResult.NotFound => NotFound(),
+                _ => Conflict()
+            };
+        }
+    }
+}
