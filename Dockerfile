@@ -1,4 +1,4 @@
-FROM node:24-alpine AS frontend-build
+FROM public.ecr.aws/docker/library/node:24-alpine AS frontend-build
 WORKDIR /src/frontend
 
 COPY frontend/package.json frontend/package-lock.json ./
