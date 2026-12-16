@@ -34,6 +34,7 @@ pnpm-debug.log*
 # Tests and coverage
 TestResults/
 test-results/
+/output/playwright/
 playwright-report/
 blob-report/
 coverage/

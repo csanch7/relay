@@ -24,7 +24,12 @@ export default defineConfig([
     },
   },
   {
-    files: ['eslint.config.js', 'vite.config.ts'],
+    files: [
+      'eslint.config.js',
+      'vite.config.ts',
+      'playwright.config.ts',
+      'tests/**/*.ts',
+    ],
     languageOptions: { globals: globals.node },
   },
 ])

@@ -16,7 +16,37 @@ For a fresh setup, replace the RabbitMQ password placeholder in `.env` with a UR
 docker compose up --build -d
 ```
 
-Open [http://localhost:8081](http://localhost:8081). Compose runs the Relay app and RabbitMQ, with SQLite data and RabbitMQ data stored in Docker volumes.
+Open [http://localhost:8081](http://localhost:8081). By default, Compose runs Relay with SQLite and stores SQLite and RabbitMQ data in Docker volumes.
+
+## Use Neon PostgreSQL
+
+In the Neon Console, open **Connect** for your Relay branch and database. For Compose, turn off **Connection pooling** because Relay applies EF Core migrations on startup. Set `ENVIRONMENT_TYPE=prod` in your local `.env` and set `DATABASE_URL` to the copied `postgresql://` URL in single quotes. Run `docker compose up --build -d` to start Relay with PostgreSQL. The migration creates the PostgreSQL schema. Existing SQLite records stay in the SQLite volume. [Neon connection pooling](https://neon.com/docs/connect/connection-pooling)
+
+For a production deployment, set `ENVIRONMENT_TYPE=prod` and `DATABASE_URL` in the process environment. Before starting Relay, run `dotnet ef database update --project backend --context PostgresRelayDbContext` with a direct connection URL and a role that can create the schema. You can use a pooled URL for the running app.
+
+PostgreSQL deployments store the ASP.NET Data Protection key ring in the `DataProtectionKeys` table by default. On a new Render service, leave `DataProtection__KeyDirectory` unset to use Neon for the key ring. If an existing deployment already stores keys in a directory, keep using that directory until its keys have been migrated so saved webhook signing secrets remain decryptable.
+
+## Configure the SQS client on Render
+
+Set `RELAY_QUEUE_PROVIDER=sqs`, `RELAY_SQS_QUEUE_URL` to the main queue URL, and `AWS_REGION` to the queue's AWS region. Supply `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` through Render's environment settings for an IAM identity scoped to the queue. The SDK reads those credentials at runtime.
+
+Queue selection is independent of `ENVIRONMENT_TYPE`. Local Compose defaults to RabbitMQ. In SQS mode, Relay publishes pending deliveries to SQS and polls the queue to deliver webhooks. Grant the IAM identity `sqs:SendMessage`, `sqs:ReceiveMessage`, `sqs:DeleteMessage`, and `sqs:ChangeMessageVisibility` on the main queue.
+
+## Tests and deployment
+
+Run the Playwright tests locally from the repository root:
+
+```sh
+dotnet build Relay.sln --configuration Release
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix frontend exec -- playwright install chromium
+npm --prefix frontend test
+```
+
+The backend tests cover webhook signatures, retry exhaustion, replay, database errors, idempotency, account isolation, and routing to active destinations. The Chromium tests cover sign-up, sign-in, destination validation and management, delivery history, replay, and API key rotation. Both suites run Relay against temporary SQLite databases and a local SQS stub, so they need no AWS or Neon credentials. Run either suite with `npm --prefix frontend test -- --project=backend` or `npm --prefix frontend test -- --project=frontend`.
+
+GitHub Actions runs the tests and builds the frontend and Docker image on pull requests and pushes to `main`. After applying any pending Neon migrations, connect this GitHub repository to Render as a Blueprint. The Blueprint specifies an Ohio web service on the paid 0.5 CPU, 512 MB plan, prompts for the Neon and AWS settings, and enables **After CI Checks Pass** for subsequent deploys. [Render Blueprints](https://render.com/docs/blueprint-spec) · [Render deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
 
 ## Send an example event
 

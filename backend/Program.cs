@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Relay.Data.Models;
 using Relay.Controllers.CreateDestination;
 using Relay.Middleware;
+using Amazon.SQS;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,14 +15,30 @@ builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
 
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Relay");
-if (builder.Configuration["DataProtection:KeyDirectory"] is { Length: > 0 } keyDirectory)
+var keyDirectory = builder.Configuration["DataProtection:KeyDirectory"];
+if (!string.IsNullOrEmpty(keyDirectory))
 {
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
 }
 
-builder.Services.AddDbContext<RelayDbContext>(options =>
-    options.UseSqlite(
-        builder.Configuration.GetConnectionString("RelayDatabase")));
+if ((builder.Configuration["ENVIRONMENT_TYPE"] ?? "dev") == "dev")
+{
+    builder.Services.AddDbContext<RelayDbContext>(options =>
+        options.UseSqlite(
+            builder.Configuration.GetConnectionString("RelayDatabase")));
+}
+else
+{
+    var connectionString = PostgresConnectionString.FromUrl(Env.GetRequiredSetting("DATABASE_URL"));
+    builder.Services.AddDbContext<RelayDbContext, PostgresRelayDbContext>(options =>
+        options.UseNpgsql(connectionString));
+
+    if (string.IsNullOrEmpty(keyDirectory))
+    {
+        dataProtection.PersistKeysToDbContext<PostgresRelayDbContext>();
+    }
+}
+
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddHttpClient(WebhookDeliveryHandler.WebhookClientName)
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
@@ -55,9 +72,32 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.Cookie.SameSite = SameSiteMode.Lax;
     });
 
-builder.Services.AddHostedService<WebhookConsumerWorker>();
 builder.Services.AddSingleton<WebhookPublishSignal>();
-builder.Services.AddHostedService<WebhookPublisherWorker>();
+switch (builder.Configuration["RELAY_QUEUE_PROVIDER"] ?? "rabbitmq")
+{
+    case "rabbitmq":
+        builder.Services.AddSingleton<IWebhookQueuePublisher, RabbitMqWebhookPublisher>();
+        builder.Services.AddHostedService<WebhookConsumerWorker>();
+        builder.Services.AddHostedService<WebhookPublisherWorker>();
+        break;
+    case "sqs":
+        var queueUrl = builder.Configuration["RELAY_SQS_QUEUE_URL"];
+        if (!Uri.TryCreate(queueUrl, UriKind.Absolute, out var parsedQueueUrl) ||
+            (parsedQueueUrl.Scheme != Uri.UriSchemeHttps && parsedQueueUrl.Scheme != Uri.UriSchemeHttp))
+        {
+            throw new InvalidOperationException("Set RELAY_SQS_QUEUE_URL to the SQS queue URL before starting Relay.");
+        }
+
+        builder.Services.AddSingleton(new SqsQueueSettings(parsedQueueUrl.AbsoluteUri));
+        builder.Services.AddSingleton<IAmazonSQS>(_ => new AmazonSQSClient());
+        builder.Services.AddSingleton<IWebhookQueuePublisher, SqsWebhookPublisher>();
+        builder.Services.AddScoped<SqsWebhookDeliveryHandler>();
+        builder.Services.AddHostedService<WebhookPublisherWorker>();
+        builder.Services.AddHostedService<SqsWebhookConsumerWorker>();
+        break;
+    default:
+        throw new InvalidOperationException("Set RELAY_QUEUE_PROVIDER to rabbitmq or sqs.");
+}
 
 var app = builder.Build();
 

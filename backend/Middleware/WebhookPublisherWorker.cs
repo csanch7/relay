@@ -1,7 +1,4 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using RabbitMQ.AMQP.Client;
-using RabbitMQ.AMQP.Client.Impl;
 using Relay.Data;
 using Relay.Data.Enums;
 
@@ -10,6 +7,7 @@ namespace Relay.Middleware
     public sealed class WebhookPublisherWorker(
         IServiceScopeFactory scopeFactory,
         WebhookPublishSignal publishSignal,
+        IWebhookQueuePublisher publisher,
         ILogger<WebhookPublisherWorker> logger) : BackgroundService
     {
         private const int BatchSize = 32;
@@ -18,14 +16,7 @@ namespace Relay.Middleware
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            var settings = ConnectionSettingsBuilder.Create()
-                .Uri(new Uri(RelayQueue.BrokerUri))
-                .ContainerId("relay-publisher")
-                .Build();
-
             var retryDelay = InitialRetryDelay;
-            IEnvironment? environment = null;
-            IPublisher? publisher = null;
 
             publishSignal.RequestDrain();
             try
@@ -35,18 +26,9 @@ namespace Relay.Middleware
                 {
                     try
                     {
-                        if (publisher is not { State: State.Open })
-                        {
-                            // Complete broker setup before touching the database during outage retries.
-                            await CloseEnvironment(environment);
-                            environment = AmqpEnvironment.Create(settings);
-                            var connection = await environment.CreateConnectionAsync(stoppingToken);
-                            await connection.Management().Queue(RelayQueue.QueueName).Type(QueueType.QUORUM).DeclareAsync();
-                            publisher = await connection.PublisherBuilder().Queue(RelayQueue.QueueName).BuildAsync();
-                            publisher.ChangeState += OnPublisherStateChanged;
-                        }
-
-                        await PublishPendingAsync(publisher, stoppingToken);
+                        // Complete broker setup before touching the database during outage retries.
+                        await publisher.PrepareAsync(stoppingToken);
+                        await PublishPendingAsync(stoppingToken);
                         retryDelay = InitialRetryDelay;
                         await publishSignal.WaitForDrainAsync(stoppingToken);
                     }
@@ -57,9 +39,7 @@ namespace Relay.Middleware
                     catch (Exception exception)
                     {
                         logger.LogWarning(exception, "Could not publish pending deliveries. Retrying in {Delay}", retryDelay);
-                        await CloseEnvironment(environment);
-                        environment = null;
-                        publisher = null;
+                        await publisher.ResetAsync();
 
                         await Task.Delay(retryDelay, stoppingToken);
                         retryDelay = TimeSpan.FromSeconds(Math.Min(
@@ -72,19 +52,11 @@ namespace Relay.Middleware
             }
             finally
             {
-                await CloseEnvironment(environment);
+                await publisher.ResetAsync();
             }
         }
 
-        private void OnPublisherStateChanged(object sender, State previous, State current, Error? error)
-        {
-            if (current == State.Open)
-            {
-                publishSignal.RequestDrain();
-            }
-        }
-
-        private async Task PublishPendingAsync(IPublisher publisher, CancellationToken stoppingToken)
+        private async Task PublishPendingAsync(CancellationToken stoppingToken)
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<RelayDbContext>();
@@ -102,13 +74,7 @@ namespace Relay.Middleware
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                     timeout.CancelAfter(TimeSpan.FromSeconds(10));
 
-                    var message = new AmqpMessage(JsonSerializer.SerializeToUtf8Bytes(delivery));
-                    var result = await publisher.PublishAsync(message, timeout.Token);
-                    if (result.Outcome.State != OutcomeState.Accepted)
-                    {
-                        throw new InvalidOperationException(
-                            $"RabbitMQ returned {result.Outcome.State} for delivery {delivery.DeliveryId}.");
-                    }
+                    await publisher.PublishAsync(delivery, timeout.Token);
 
                     await db.Deliveries
                         .Where(evt => evt.Id == delivery.DeliveryId && evt.DeliveryRun == delivery.DeliveryRun &&
@@ -138,23 +104,6 @@ namespace Relay.Middleware
                 };
 
             return pending.Take(BatchSize).ToArrayAsync(cancellationToken);
-        }
-
-        private async Task CloseEnvironment(IEnvironment? environment)
-        {
-            if (environment is null)
-            {
-                return;
-            }
-
-            try
-            {
-                await environment.CloseAsync();
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(exception, "Could not close the RabbitMQ publishing environment");
-            }
         }
     }
 }

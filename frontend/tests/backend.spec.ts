@@ -1,0 +1,293 @@
+import { createHmac, randomUUID } from 'node:crypto'
+import { expect } from '@playwright/test'
+import type { APIRequestContext } from '@playwright/test'
+import { DeliveryStatusCode } from '../src/api/contracts'
+import type { CreateDestinationResponse } from '../src/api/contracts'
+import {
+  newAccountEmail,
+  password,
+  sendEvent,
+  submitEvent,
+  test as base,
+} from './relay.fixture'
+
+const eventType = 'order.created'
+
+async function registerAndSignIn(request: APIRequestContext) {
+  const credentials = { email: newAccountEmail(), password }
+  const registration = await request.post('/api/register', {
+    data: credentials,
+  })
+  expect(registration.status()).toBe(200)
+  const { apiKey } = (await registration.json()) as { apiKey: string }
+  expect(apiKey).toMatch(/^relay_/)
+  const login = await request.post('/api/login', { data: credentials })
+  expect(login.status()).toBe(200)
+  return apiKey
+}
+
+async function addDestination(
+  request: APIRequestContext,
+  url: string,
+  type = eventType,
+) {
+  const response = await request.post('/api/destinations', {
+    data: { url, eventType: type },
+  })
+  expect(response.status()).toBe(200)
+  return (await response.json()) as CreateDestinationResponse
+}
+
+const test = base.extend<{
+  subscription: { apiKey: string; destination: CreateDestinationResponse }
+}>({
+  subscription: async ({ request, relay }, use) => {
+    const apiKey = await registerAndSignIn(request)
+    const destination = await addDestination(request, relay.sqs.webhookUrl)
+    await use({ apiKey, destination })
+  },
+})
+
+test('retries a webhook failure and acknowledges a duplicate without sending again', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.webhookStatuses.push(503, 204)
+  const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 20_000 }).toBe(1)
+  await expect
+    .poll(() => relay.delivery(eventKey))
+    .toMatchObject({
+      status: DeliveryStatusCode.Delivered,
+      publishState: 0,
+      totalAttempts: 2,
+      run: 0,
+    })
+  expect(relay.outcomes(relay.delivery(eventKey).id)).toEqual([
+    'ServiceUnavailable',
+    'NoContent',
+  ])
+  expect(relay.sqs.retryDelays).toEqual([0])
+  expect(relay.sqs.published).toHaveLength(1)
+  expect(relay.sqs.webhookRequests).toHaveLength(2)
+  for (const { body, rawBody, headers } of relay.sqs.webhookRequests) {
+    expect(body).toEqual({ orderId: 'ci-order' })
+    expect(headers['relay-delivery-id']).toBe(
+      relay.delivery(eventKey).id.toLowerCase(),
+    )
+    expect(headers['relay-delivery-run']).toBe('0')
+    const timestamp = headers['relay-timestamp']
+    expect(timestamp).toMatch(/^\d+$/)
+    const digest = createHmac('sha256', subscription.destination.signingSecret)
+      .update(`${timestamp}.`)
+      .update(rawBody)
+      .digest('hex')
+    expect(headers['relay-signature']).toBe(`sha256=${digest}`)
+  }
+
+  relay.sqs.redeliver(relay.sqs.published[0])
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(2)
+  expect(relay.sqs.webhookRequests).toHaveLength(2)
+  expect(relay.delivery(eventKey).totalAttempts).toBe(2)
+})
+
+test('records retry exhaustion and publishes a new run when replayed', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.webhookStatuses.push(503, 503, 503, 503, 503, 204)
+  const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 40_000 }).toBe(1)
+  const failed = relay.delivery(eventKey)
+  expect(failed).toMatchObject({
+    status: DeliveryStatusCode.Failed,
+    totalAttempts: 5,
+    run: 0,
+  })
+  expect(relay.sqs.retryDelays).toEqual([0, 30, 120, 600])
+
+  const replay = await request.post(`/api/deliveries/${failed.id}/replay`)
+  expect(replay.status()).toBe(202)
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(2)
+  await expect
+    .poll(() => relay.delivery(eventKey))
+    .toMatchObject({
+      status: DeliveryStatusCode.Delivered,
+      publishState: 0,
+      totalAttempts: 6,
+      run: 1,
+    })
+  expect(relay.outcomes(failed.id)).toEqual([
+    'ServiceUnavailable',
+    'ServiceUnavailable',
+    'ServiceUnavailable',
+    'ServiceUnavailable',
+    'ServiceUnavailable',
+    'NoContent',
+  ])
+  expect(
+    relay.sqs.published.map(({ Body }) => JSON.parse(Body).DeliveryRun),
+  ).toEqual([0, 1])
+})
+
+test('leaves a message on the queue after a database failure and processes redelivery', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.webhookStatuses.push(503, 204)
+  relay.db.exec(
+    'CREATE TRIGGER fail_attempt BEFORE INSERT ON DeliveryAttempts ' +
+      "BEGIN SELECT RAISE(ABORT, 'simulated database failure'); END",
+  )
+  const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+  await expect
+    .poll(relay.output, { timeout: 12_000 })
+    .toContain('Leaving it in the queue for redelivery')
+  expect(relay.sqs.deleted).toEqual([])
+  expect(relay.sqs.retryDelays).toEqual([])
+  expect(relay.outcomes(relay.delivery(eventKey).id)).toEqual([])
+
+  relay.db.exec('DROP TRIGGER fail_attempt')
+  relay.sqs.expireVisibility()
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
+  await expect
+    .poll(() => relay.delivery(eventKey))
+    .toMatchObject({
+      status: DeliveryStatusCode.Delivered,
+      publishState: 0,
+      totalAttempts: 1,
+      run: 0,
+    })
+  expect(relay.outcomes(relay.delivery(eventKey).id)).toEqual(['NoContent'])
+})
+
+test('accepts repeated submissions for the same event and rejects a conflicting idempotency key', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.webhookStatuses.push(204)
+  const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+  const repeat = await sendEvent(
+    request,
+    subscription.apiKey,
+    eventType,
+    eventKey,
+  )
+  expect(repeat.status()).toBe(202)
+  const differentPayload = await sendEvent(
+    request,
+    subscription.apiKey,
+    eventType,
+    eventKey,
+    { orderId: 'different' },
+  )
+  expect(differentPayload.status()).toBe(409)
+  const differentType = await sendEvent(
+    request,
+    subscription.apiKey,
+    'order.cancelled',
+    eventKey,
+  )
+  expect(differentType.status()).toBe(409)
+
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
+  const deliveries = relay.db
+    .prepare('SELECT Id FROM Deliveries WHERE IdempotencyKey = ?')
+    .all(eventKey)
+  expect(deliveries).toHaveLength(1)
+  expect(relay.sqs.published).toHaveLength(1)
+  expect(relay.sqs.webhookRequests).toHaveLength(1)
+})
+
+test('rejects anonymous access and keeps deliveries and destinations scoped to their owner', async ({
+  playwright,
+  request,
+  relay,
+  subscription,
+}) => {
+  const other = await playwright.request.newContext({ baseURL: relay.origin })
+  try {
+    const anonymous = await other.get('/api/deliveries', { maxRedirects: 0 })
+    expect(anonymous.status()).toBe(401)
+    const invalidKey = await sendEvent(
+      other,
+      'invalid-test-key',
+      eventType,
+      randomUUID(),
+    )
+    expect(invalidKey.status()).toBe(401)
+
+    relay.sqs.webhookStatuses.push(400)
+    const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+    await expect
+      .poll(() => relay.sqs.deleted.length, { timeout: 12_000 })
+      .toBe(1)
+    const { id } = relay.delivery(eventKey)
+    const { id: destinationId } = subscription.destination
+    const ownerView = await request.get(`/api/deliveries/${id}`)
+    expect(ownerView.status()).toBe(200)
+
+    await registerAndSignIn(other)
+    const [delivery, replay, destination, toggle, archive] = await Promise.all([
+      other.get(`/api/deliveries/${id}`),
+      other.post(`/api/deliveries/${id}/replay`),
+      other.get(`/api/destinations/${destinationId}`),
+      other.post(`/api/destinations/${destinationId}/toggle`),
+      other.delete(`/api/destinations/${destinationId}`),
+    ])
+    expect(
+      [delivery, replay, destination, toggle, archive].map((response) =>
+        response.status(),
+      ),
+    ).toEqual([404, 404, 404, 404, 404])
+    const destinations = await other.get('/api/destinations')
+    expect(await destinations.json()).toEqual([])
+    expect(relay.sqs.retryDelays).toEqual([])
+    expect(relay.delivery(eventKey)).toMatchObject({
+      status: DeliveryStatusCode.Failed,
+      totalAttempts: 1,
+      run: 0,
+    })
+  } finally {
+    await other.dispose()
+  }
+})
+
+test('routes an event only to active destinations subscribed to its type', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  const second = await addDestination(request, relay.sqs.webhookUrl)
+  await addDestination(request, relay.sqs.webhookUrl, 'order.cancelled')
+  const disabled = await addDestination(request, relay.sqs.webhookUrl)
+  const archived = await addDestination(request, relay.sqs.webhookUrl)
+  const toggle = await request.post(`/api/destinations/${disabled.id}/toggle`)
+  expect(toggle.status()).toBe(200)
+  expect(await toggle.json()).toEqual({ isActive: false })
+  const archive = await request.delete(`/api/destinations/${archived.id}`)
+  expect(archive.status()).toBe(200)
+
+  relay.sqs.webhookStatuses.push(204, 204)
+  const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 16_000 }).toBe(2)
+  const deliveries = relay.db
+    .prepare(
+      'SELECT DestinationId, Status FROM Deliveries WHERE IdempotencyKey = ?',
+    )
+    .all(eventKey)
+  expect(deliveries).toHaveLength(2)
+  expect(
+    deliveries.map((row) => String(row.DestinationId).toLowerCase()).sort(),
+  ).toEqual([subscription.destination.id, second.id].sort())
+  expect(deliveries.map((row) => row.Status)).toEqual([
+    DeliveryStatusCode.Delivered,
+    DeliveryStatusCode.Delivered,
+  ])
+  expect(relay.sqs.published).toHaveLength(2)
+})

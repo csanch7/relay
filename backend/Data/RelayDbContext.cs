@@ -5,8 +5,12 @@ using Relay.Data.Models;
 
 namespace Relay.Data
 {
-    public sealed class RelayDbContext(DbContextOptions<RelayDbContext> options) : DbContext(options)
+    public class RelayDbContext : DbContext
     {
+        public RelayDbContext(DbContextOptions<RelayDbContext> options) : base(options) { }
+
+        protected RelayDbContext(DbContextOptions options) : base(options) { }
+
         public DbSet<User> Users => Set<User>();
         public DbSet<WebhookDelivery> Deliveries => Set<WebhookDelivery>();
         public DbSet<Destination> Destinations => Set<Destination>();
@@ -15,8 +19,11 @@ namespace Relay.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             var users = modelBuilder.Entity<User>();
-            users.Property(user => user.Email).UseCollation("NOCASE");
             users.HasIndex(user => user.Email).IsUnique();
+            if (Database.IsSqlite())
+            {
+                users.Property(user => user.Email).UseCollation("NOCASE");
+            }
 
             var deliveries = modelBuilder.Entity<WebhookDelivery>();
             deliveries.HasIndex(delivery => new { delivery.UserId, delivery.IdempotencyKey, delivery.DestinationId })

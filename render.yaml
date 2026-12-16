@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: relay
+    runtime: docker
+    plan: 0.5c-512mb
+    region: ohio
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: ENVIRONMENT_TYPE
+        value: prod
+      - key: DATABASE_URL
+        sync: false
+      - key: RELAY_QUEUE_PROVIDER
+        value: sqs
+      - key: RELAY_SQS_QUEUE_URL
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false

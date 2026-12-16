@@ -1,0 +1,197 @@
+import { randomUUID } from 'node:crypto'
+import { expect } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import {
+  newAccountEmail,
+  password,
+  sendEvent,
+  submitEvent,
+  test,
+} from './relay.fixture'
+
+async function signIn(page: Page, email: string) {
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+}
+
+async function openDestinationForm(page: Page, url: string, eventType: string) {
+  await page.getByRole('button', { name: 'Add destination' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Endpoint URL').fill(url)
+  await dialog.getByLabel('Event type').fill(eventType)
+  return dialog
+}
+
+test('takes a signed-out user back to the requested page after sign-in', async ({
+  page,
+  request,
+}) => {
+  const email = newAccountEmail()
+  const registration = await request.post('/api/register', {
+    data: { email, password },
+  })
+  expect(registration.ok()).toBe(true)
+
+  await page.goto('/deliveries')
+  await expect(page).toHaveURL(/\/login$/)
+  await signIn(page, email)
+  await expect(page).toHaveURL(/\/deliveries$/)
+  await expect(
+    page.getByRole('heading', { name: 'Deliveries', exact: true }),
+  ).toBeVisible()
+})
+
+test('registers, creates a destination, views a failed delivery and replays it', async ({
+  page,
+  request,
+  relay,
+}) => {
+  const email = newAccountEmail()
+  const eventType = 'order.created'
+  await page.goto('/register')
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByLabel('Confirm password').fill(password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Your API key' }),
+  ).toBeVisible()
+  const apiKey = await page.getByLabel('API key', { exact: true }).inputValue()
+  expect(apiKey).toMatch(/^relay_/)
+
+  await page.getByRole('link', { name: 'Continue to sign in' }).click()
+  await signIn(page, email)
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await page.getByRole('link', { name: 'Destinations', exact: true }).click()
+  const dialog = await openDestinationForm(
+    page,
+    relay.sqs.webhookUrl,
+    eventType,
+  )
+  await dialog.getByRole('button', { name: 'Add destination' }).click()
+  await expect(
+    dialog.getByRole('heading', { name: 'Destination added' }),
+  ).toBeVisible()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(
+    page.getByRole('link', { name: relay.sqs.webhookUrl }),
+  ).toBeVisible()
+
+  relay.sqs.webhookStatuses.push(400, 204)
+  await submitEvent(request, apiKey, eventType)
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
+  await page.getByRole('link', { name: 'Deliveries', exact: true }).click()
+  const delivery = page.getByRole('row').filter({ hasText: eventType })
+  await expect(delivery.getByText('Failed', { exact: true })).toBeVisible()
+  await delivery.getByRole('link').click()
+  await expect(
+    page.getByRole('heading', { name: 'Delivery attempts' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Replay', exact: true }).click()
+  await expect(
+    page.getByText(`Replay queued for ${eventType}.`, { exact: false }),
+  ).toBeVisible()
+
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(2)
+  await page.getByRole('button', { name: 'Refresh status' }).click()
+  await expect(page.getByText('Delivered', { exact: true })).toBeVisible()
+})
+
+test('shows endpoint validation and keeps destination changes after a reload', async ({
+  page,
+  request,
+  relay,
+}) => {
+  const email = newAccountEmail()
+  const registration = await request.post('/api/register', {
+    data: { email, password },
+  })
+  expect(registration.status()).toBe(200)
+  await page.goto('/destinations')
+  await signIn(page, email)
+
+  const url = relay.sqs.webhookUrl
+  const eventType = 'invoice.paid'
+  const dialog = await openDestinationForm(page, `${url}#invalid`, eventType)
+  await dialog.getByRole('button', { name: 'Add destination' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Remove credentials or the fragment from the endpoint URL.',
+  )
+  await dialog.getByLabel('Endpoint URL').fill(url)
+  await dialog.getByRole('button', { name: 'Add destination' }).click()
+  await expect(
+    dialog.getByRole('heading', { name: 'Destination added' }),
+  ).toBeVisible()
+  await dialog.getByRole('button', { name: 'Done' }).click()
+
+  const activity = page.getByRole('switch', {
+    name: `Active status for ${url} (${eventType})`,
+  })
+  await expect(activity).toBeChecked()
+  await activity.click()
+  await expect(activity).not.toBeChecked()
+  await page.reload()
+  await expect(activity).toBeVisible()
+  await expect(activity).not.toBeChecked()
+  await activity.click()
+  await expect(activity).toBeChecked()
+
+  await page
+    .getByRole('button', { name: `Archive ${url} for ${eventType}` })
+    .click()
+  await expect(
+    page.getByText('Destination archived.', { exact: true }),
+  ).toBeVisible()
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { name: 'Saved destinations' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('No destinations yet', { exact: false }),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: url })).toHaveCount(0)
+})
+
+test('rotates an API key in settings and revokes the old key', async ({
+  page,
+  request,
+}) => {
+  const email = newAccountEmail()
+  const registration = await request.post('/api/register', {
+    data: { email, password },
+  })
+  expect(registration.status()).toBe(200)
+  const original = ((await registration.json()) as { apiKey: string }).apiKey
+  expect(original).toMatch(/^relay_/)
+  await page.goto('/settings')
+  await signIn(page, email)
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+  await page.getByRole('button', { name: 'Rotate API key' }).click()
+  await expect(
+    page.getByText('API key rotated. Save the new key somewhere secure.'),
+  ).toBeVisible()
+  const replacement = await page
+    .getByRole('group', { name: 'New API key' })
+    .locator('code')
+    .innerText()
+  expect(replacement).toMatch(/^relay_/)
+  expect(replacement).not.toBe(original)
+
+  const eventKey = randomUUID()
+  const revoked = await sendEvent(request, original, 'order.created', eventKey)
+  expect(revoked.status()).toBe(401)
+  const accepted = await sendEvent(
+    request,
+    replacement,
+    'order.created',
+    eventKey,
+  )
+  expect(accepted.status()).toBe(202)
+
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.goto('/settings')
+  await expect(page).toHaveURL(/\/login$/)
+})
