@@ -13,6 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
+builder.Services.AddHealthChecks();
 builder.Services.AddRelayRateLimits(builder.Configuration.GetValue<bool>("RENDER"));
 
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Relay");
@@ -131,6 +132,8 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+
+app.MapHealthChecks("/healthz").AllowAnonymous();
 
 var api = app.MapGroup("/api");
 api.MapControllers();

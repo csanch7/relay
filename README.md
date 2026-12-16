@@ -48,6 +48,8 @@ The backend tests cover webhook signatures, retry exhaustion, replay, database e
 
 GitHub Actions runs the tests and builds the frontend and Docker image on pull requests and pushes to `main`. After applying any pending Neon migrations, connect this GitHub repository to Render as a Blueprint. The Blueprint specifies an Ohio web service on the paid 0.5 CPU, 512 MB plan, prompts for the Neon and AWS settings, and enables **After CI Checks Pass** for subsequent deploys. [Render Blueprints](https://render.com/docs/blueprint-spec) · [Render deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
 
+The Blueprint uses `/healthz` for its HTTP health check. The endpoint checks that Relay can respond without querying Neon or SQS. For a service configured manually, set `/healthz` under **Settings → Health Checks** after deploying the endpoint. [Render health checks](https://render.com/docs/health-checks)
+
 ## Rate limits
 
 Relay limits registration and login attempts by IP, applies an account cooldown after repeated failed logins, and limits event submission, replay, and API key rotation by account. A rate-limited request returns `429 Too Many Requests` with `Retry-After` in seconds. Limits are held in memory per running instance and reset on restart.

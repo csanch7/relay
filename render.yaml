@@ -5,6 +5,7 @@ services:
     plan: 0.5c-512mb
     region: ohio
     autoDeployTrigger: checksPass
+    healthCheckPath: /healthz
     envVars:
       - key: ENVIRONMENT_TYPE
         value: prod

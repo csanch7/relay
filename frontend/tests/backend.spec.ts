@@ -13,6 +13,12 @@ import {
 
 const eventType = 'order.created'
 
+base('reports app health without requiring sign-in', async ({ request }) => {
+  const response = await request.get('/healthz')
+  expect(response.status()).toBe(200)
+  expect(await response.text()).toBe('Healthy')
+})
+
 async function registerAndSignIn(request: APIRequestContext) {
   const credentials = { email: newAccountEmail(), password }
   const registration = await request.post('/api/register', {
@@ -47,6 +53,56 @@ const test = base.extend<{
     await use({ apiKey, destination })
   },
 })
+
+test('backs off after transient SQS polling errors and resets after an empty poll', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.receiveFailures.push(
+    { status: 503, code: 'ServiceUnavailable' },
+    { status: 400, code: 'RequestThrottled' },
+    null,
+    { status: 503, code: 'ServiceUnavailable' },
+  )
+
+  const pollDelays = () =>
+    Array.from(
+      relay.output().matchAll(/SQS polling failed\. Retrying in (\d+) ms/g),
+      (match) => Number(match[1]),
+    )
+  await expect.poll(() => pollDelays().length, { timeout: 22_000 }).toBe(3)
+  const [first, second, afterEmptyPoll] = pollDelays()
+  expect(first).toBeGreaterThanOrEqual(900)
+  expect(first).toBeLessThanOrEqual(1_000)
+  expect(second).toBeGreaterThanOrEqual(1_800)
+  expect(second).toBeLessThanOrEqual(2_000)
+  expect(afterEmptyPoll).toBeGreaterThanOrEqual(900)
+  expect(afterEmptyPoll).toBeLessThanOrEqual(1_000)
+
+  relay.sqs.webhookStatuses.push(204)
+  const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
+  expect(relay.delivery(eventKey)).toMatchObject({
+    status: DeliveryStatusCode.Delivered,
+    totalAttempts: 1,
+  })
+})
+
+base(
+  'surfaces SQS permission errors without retrying them',
+  async ({ relay }) => {
+    relay.sqs.receiveFailures.push({
+      status: 403,
+      code: 'AccessDeniedException',
+    })
+    await expect
+      .poll(relay.output, { timeout: 12_000 })
+      .toContain('Application is shutting down')
+    expect(relay.output()).toContain('Simulated AccessDeniedException')
+    expect(relay.output()).not.toContain('SQS polling failed. Retrying')
+  },
+)
 
 test('records a webhook redirect without following it', async ({
   request,

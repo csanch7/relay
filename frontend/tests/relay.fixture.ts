@@ -75,6 +75,7 @@ export const test = base.extend<{
           ASPNETCORE_WEBROOT: webroot,
           AWS_ACCESS_KEY_ID: 'test',
           AWS_ENDPOINT_URL_SQS: sqs.origin,
+          AWS_MAX_ATTEMPTS: '1',
           AWS_REGION: 'us-east-2',
           AWS_SECRET_ACCESS_KEY: 'test',
           ConnectionStrings__RelayDatabase: `Data Source=${database}`,

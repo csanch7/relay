@@ -23,6 +23,7 @@ export class SqsStub {
   readonly published: QueueMessage[] = []
   readonly deleted: QueueMessage[] = []
   readonly retryDelays: number[] = []
+  readonly receiveFailures: ({ status: number; code: string } | null)[] = []
   readonly webhookStatuses: number[] = []
   readonly webhookRequests: {
     body: unknown
@@ -93,6 +94,22 @@ export class SqsStub {
     const target = request.headers['x-amz-target']
     const action =
       typeof target === 'string' ? target.split('.').at(-1) : undefined
+    if (action === 'ReceiveMessage') {
+      const failure = this.receiveFailures.shift()
+      if (failure) {
+        response.writeHead(failure.status, {
+          'Content-Type': 'application/x-amz-json-1.0',
+          'x-amzn-errortype': failure.code,
+        })
+        response.end(
+          JSON.stringify({
+            __type: failure.code,
+            message: `Simulated ${failure.code}`,
+          }),
+        )
+        return
+      }
+    }
     const result = this.handleSqs(action, body as SqsRequest)
     response.writeHead(200, { 'Content-Type': 'application/x-amz-json-1.0' })
     response.end(JSON.stringify(result))
