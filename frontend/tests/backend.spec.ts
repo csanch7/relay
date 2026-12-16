@@ -54,6 +54,26 @@ const test = base.extend<{
   },
 })
 
+test('drains a backlog without waiting between successful SQS polls', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.webhookStatuses.push(204, 204, 204, 204)
+  const keys = await Promise.all(
+    Array.from({ length: 4 }, () =>
+      submitEvent(request, subscription.apiKey, eventType),
+    ),
+  )
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(4)
+  for (const key of keys) {
+    expect(relay.delivery(key)).toMatchObject({
+      status: DeliveryStatusCode.Delivered,
+      totalAttempts: 1,
+    })
+  }
+})
+
 test('backs off after transient SQS polling errors and resets after an empty poll', async ({
   request,
   relay,

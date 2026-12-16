@@ -48,14 +48,15 @@ namespace Relay.Middleware
                     }
 
                     retryMilliseconds = InitialRetryMilliseconds;
-                    if (response.Messages is { Count: > 0 })
+                    if (response.Messages is not { Count: > 0 })
                     {
-                        await using var scope = scopeFactory.CreateAsyncScope();
-                        var deliveryHandler = scope.ServiceProvider.GetRequiredService<SqsWebhookDeliveryHandler>();
-                        await deliveryHandler.HandleDeliveryAsync(response, stoppingToken);
+                        await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                        continue;
                     }
 
-                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                    await using var scope = scopeFactory.CreateAsyncScope();
+                    var deliveryHandler = scope.ServiceProvider.GetRequiredService<SqsWebhookDeliveryHandler>();
+                    await deliveryHandler.HandleDeliveryAsync(response, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
