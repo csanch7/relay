@@ -10,29 +10,28 @@ namespace Relay.Controllers.SubmitEvent
     public enum SubmitEventResult
     {
         Accepted,
-        Unauthorized,
         IdempotencyConflict
     }
 
     public class SubmitEventLogic(RelayDbContext db, SecretGenerator secretGenerator, WebhookPublishSignal publishSignal)
     {
-        public async Task<SubmitEventResult> SubmitEventAsync(
-            SubmitEventRequestDTO request,
+        public Task<Guid?> FindOwnerAsync(
             string apiKey,
-            string idempotencyKey,
             CancellationToken cancellationToken)
         {
             var apiKeyHash = secretGenerator.HashApiKey(apiKey);
-            var userId = await db.Users
+            return db.Users
                 .Where(user => user.ApiKeyHash == apiKeyHash)
                 .Select(user => (Guid?)user.Id)
                 .FirstOrDefaultAsync(cancellationToken);
+        }
 
-            if (userId is not Guid ownerId)
-            {
-                return SubmitEventResult.Unauthorized;
-            }
-
+        public async Task<SubmitEventResult> SubmitEventAsync(
+            SubmitEventRequestDTO request,
+            Guid ownerId,
+            string idempotencyKey,
+            CancellationToken cancellationToken)
+        {
             // SQLite serializes the key check and inserts so concurrent requests cannot both create deliveries.
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             var existing = await db.Deliveries.AsNoTracking()

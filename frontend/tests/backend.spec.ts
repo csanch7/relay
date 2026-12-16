@@ -48,6 +48,67 @@ const test = base.extend<{
   },
 })
 
+test('records a webhook redirect without following it', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.webhookRedirect = relay.sqs.webhookUrl
+  relay.sqs.webhookStatuses.push(307, 204)
+  const eventKey = await submitEvent(request, subscription.apiKey, eventType)
+
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
+  const delivery = relay.delivery(eventKey)
+  expect(delivery).toMatchObject({
+    status: DeliveryStatusCode.Failed,
+    totalAttempts: 1,
+  })
+  expect(relay.outcomes(delivery.id)).toEqual([
+    expect.stringMatching(/^(TemporaryRedirect|RedirectKeepVerb)$/),
+  ])
+  expect(relay.sqs.webhookRequests).toHaveLength(1)
+  expect(relay.sqs.retryDelays).toEqual([])
+})
+
+base.describe('public webhook destinations', () => {
+  base.use({ allowLocalDestinations: false })
+
+  base(
+    'blocks a saved nonpublic address before sending a webhook',
+    async ({ request, relay }) => {
+      const apiKey = await registerAndSignIn(request)
+      const destination = await addDestination(
+        request,
+        'https://1.1.1.1/webhook',
+      )
+      const privateUrl = relay.sqs.webhookUrl.replace('http:', 'https:')
+      const rejected = await request.post('/api/destinations', {
+        data: { url: privateUrl, eventType },
+      })
+      expect(rejected.status()).toBe(400)
+
+      // Simulate an existing destination that bypassed validation at creation time.
+      relay.db
+        .prepare('UPDATE Destinations SET Url = ? WHERE lower(Id) = ?')
+        .run(privateUrl, destination.id)
+      const eventKey = await submitEvent(request, apiKey, eventType)
+      await expect
+        .poll(() => relay.sqs.deleted.length, { timeout: 12_000 })
+        .toBe(1)
+      const delivery = relay.delivery(eventKey)
+      expect(delivery).toMatchObject({
+        status: DeliveryStatusCode.Failed,
+        totalAttempts: 1,
+      })
+      expect(relay.outcomes(delivery.id)).toEqual([
+        'Webhook destination blocked',
+      ])
+      expect(relay.sqs.webhookRequests).toHaveLength(0)
+      expect(relay.sqs.retryDelays).toEqual([])
+    },
+  )
+})
+
 test('retries a webhook failure and acknowledges a duplicate without sending again', async ({
   request,
   relay,

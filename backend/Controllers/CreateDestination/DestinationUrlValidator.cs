@@ -5,12 +5,13 @@ namespace Relay.Controllers.CreateDestination
 {
     public sealed class DestinationUrlValidator(IHostEnvironment environment, IConfiguration configuration)
     {
+        private const string PublicAddressError = "The endpoint must resolve to public IP addresses.";
         private static readonly IPNetwork[] NonPublicIpv4 = [
             IPNetwork.Parse("0.0.0.0/8"), IPNetwork.Parse("10.0.0.0/8"), IPNetwork.Parse("100.64.0.0/10"),
             IPNetwork.Parse("127.0.0.0/8"), IPNetwork.Parse("169.254.0.0/16"), IPNetwork.Parse("172.16.0.0/12"),
             IPNetwork.Parse("192.0.0.0/24"), IPNetwork.Parse("192.0.2.0/24"), IPNetwork.Parse("192.88.99.0/24"),
             IPNetwork.Parse("192.168.0.0/16"), IPNetwork.Parse("198.18.0.0/15"), IPNetwork.Parse("198.51.100.0/24"),
-            IPNetwork.Parse("203.0.113.0/24"), IPNetwork.Parse("224.0.0.0/3")
+            IPNetwork.Parse("203.0.113.0/24"), IPNetwork.Parse("224.0.0.0/4"), IPNetwork.Parse("240.0.0.0/4")
         ];
 
         private static readonly IPNetwork GlobalIpv6 = IPNetwork.Parse("2000::/3");
@@ -19,16 +20,76 @@ namespace Relay.Controllers.CreateDestination
             IPNetwork.Parse("2002::/16"), IPNetwork.Parse("3fff::/20")
         ];
 
+        private bool AllowLocal => environment.IsDevelopment() &&
+            configuration.GetValue<bool>("Webhooks:AllowLocalDestinations");
+
         public async Task<string?> Validate(string destinationUrl, CancellationToken cancellationToken)
         {
-            var allowLocal = environment.IsDevelopment() &&
-                configuration.GetValue<bool>("Webhooks:AllowLocalDestinations");
-
-            if (!Uri.TryCreate(destinationUrl, UriKind.Absolute, out var uri) ||
-                !uri.IsWellFormedOriginalString() || string.IsNullOrEmpty(uri.Host) || uri.Port <= 0 ||
-                (uri.Scheme != Uri.UriSchemeHttps && !(allowLocal && uri.Scheme == Uri.UriSchemeHttp)))
+            Uri.TryCreate(destinationUrl, UriKind.Absolute, out var uri);
+            var error = ValidateUrl(uri);
+            if (error is not null || AllowLocal)
             {
-                return allowLocal ? "Enter a valid HTTP or HTTPS URL." : "Enter a valid HTTPS URL.";
+                return error;
+            }
+
+            try
+            {
+                await ResolvePublicAddressesAsync(uri!.IdnHost, cancellationToken);
+                return null;
+            }
+            catch (WebhookDestinationRejectedException exception)
+            {
+                return exception.Message;
+            }
+            catch (SocketException)
+            {
+                return "The endpoint hostname could not be resolved.";
+            }
+            catch (TimeoutException)
+            {
+                return "The endpoint hostname could not be resolved in time. Try again.";
+            }
+        }
+
+        public async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
+        {
+            var error = ValidateUrl(context.InitialRequestMessage.RequestUri);
+            if (error is not null)
+            {
+                throw new WebhookDestinationRejectedException(error);
+            }
+
+            var endpoint = context.DnsEndPoint;
+            var addresses = AllowLocal ? null : await ResolvePublicAddressesAsync(endpoint.Host, cancellationToken);
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                if (addresses is null)
+                {
+                    await socket.ConnectAsync(endpoint, cancellationToken);
+                }
+                else
+                {
+                    // Use the checked IPs directly so the connect cannot trigger another DNS lookup.
+                    await socket.ConnectAsync(addresses, endpoint.Port, cancellationToken);
+                }
+
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        private string? ValidateUrl(Uri? uri)
+        {
+            if (uri is not { IsAbsoluteUri: true } ||
+                !uri.IsWellFormedOriginalString() || string.IsNullOrEmpty(uri.Host) || uri.Port <= 0 ||
+                (uri.Scheme != Uri.UriSchemeHttps && !(AllowLocal && uri.Scheme == Uri.UriSchemeHttp)))
+            {
+                return AllowLocal ? "Enter a valid HTTP or HTTPS URL." : "Enter a valid HTTPS URL.";
             }
 
             if (uri.UserInfo.Length > 0 || uri.Fragment.Length > 0)
@@ -36,21 +97,19 @@ namespace Relay.Controllers.CreateDestination
                 return "Remove credentials or the fragment from the endpoint URL.";
             }
 
-            if (allowLocal)
-            {
-                return null;
-            }
+            return null;
+        }
 
-            const string publicAddressError = "The endpoint must resolve to public IP addresses.";
-            var host = uri.IdnHost;
+        private static async Task<IPAddress[]> ResolvePublicAddressesAsync(string host, CancellationToken cancellationToken)
+        {
             if (IPAddress.TryParse(host, out var address))
             {
-                return IsPublicAddress(address) ? null : publicAddressError;
+                return IsPublicAddress(address) ? [address] : throw new WebhookDestinationRejectedException(PublicAddressError);
             }
 
-            if (uri.HostNameType != UriHostNameType.Dns || host.Length > 254 || !host.TrimEnd('.').Contains('.'))
+            if (Uri.CheckHostName(host) != UriHostNameType.Dns || host.Length > 254 || !host.TrimEnd('.').Contains('.'))
             {
-                return publicAddressError;
+                throw new WebhookDestinationRejectedException(PublicAddressError);
             }
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -58,15 +117,13 @@ namespace Relay.Controllers.CreateDestination
             try
             {
                 var addresses = await Dns.GetHostAddressesAsync(host, timeout.Token);
-                return addresses.Length > 0 && addresses.All(IsPublicAddress) ? null : publicAddressError;
+                return addresses.Length > 0 && addresses.All(IsPublicAddress)
+                    ? addresses
+                    : throw new WebhookDestinationRejectedException(PublicAddressError);
             }
-            catch (SocketException)
+            catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
             {
-                return "The endpoint hostname could not be resolved.";
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                return "The endpoint hostname could not be resolved in time. Try again.";
+                throw new TimeoutException("The endpoint hostname could not be resolved in time.", exception);
             }
         }
 
@@ -86,4 +143,6 @@ namespace Relay.Controllers.CreateDestination
             };
         }
     }
+
+    internal sealed class WebhookDestinationRejectedException(string message) : Exception(message);
 }

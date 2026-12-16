@@ -43,9 +43,14 @@ const stop = async (app: ChildProcess) => {
   })
 }
 
-export const test = base.extend<{ relay: RelayFixture }>({
-  // eslint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture parameter.
-  relay: async ({}, use, testInfo) => {
+export const test = base.extend<{
+  relay: RelayFixture
+  onRender: boolean
+  allowLocalDestinations: boolean
+}>({
+  onRender: [false, { option: true }],
+  allowLocalDestinations: [true, { option: true }],
+  relay: async ({ onRender, allowLocalDestinations }, use, testInfo) => {
     if (!existsSync(assembly))
       throw new Error(
         'Run dotnet build Relay.sln --configuration Release first.',
@@ -80,7 +85,8 @@ export const test = base.extend<{ relay: RelayFixture }>({
           ENVIRONMENT_TYPE: 'dev',
           RELAY_QUEUE_PROVIDER: 'sqs',
           RELAY_SQS_QUEUE_URL: sqs.queueUrl,
-          Webhooks__AllowLocalDestinations: 'true',
+          RENDER: String(onRender),
+          Webhooks__AllowLocalDestinations: String(allowLocalDestinations),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using RabbitMQ.AMQP.Client;
 using Relay.Data;
+using Relay.Controllers.CreateDestination;
 using Relay.Data.Enums;
 using Relay.Data.Models;
 
@@ -77,6 +78,13 @@ namespace Relay.Middleware
                     retryableTransportFailure = true;
                     attempt.Outcome = "Request timed out";
                     logger.LogWarning(exception, "Webhook delivery {DeliveryId} timed out", delivery.Id);
+                }
+                catch (HttpRequestException exception) when (
+                    exception.InnerException is WebhookDestinationRejectedException)
+                {
+                    attempt.Outcome = "Webhook destination blocked";
+                    logger.LogWarning("Webhook destination blocked for delivery {DeliveryId}: {Reason}",
+                        delivery.Id, exception.InnerException.Message);
                 }
                 catch (HttpRequestException exception) when (
                 exception.HttpRequestError == HttpRequestError.ConnectionError)

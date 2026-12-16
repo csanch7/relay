@@ -8,7 +8,10 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   use: { trace: 'retain-on-failure' },
   projects: [
-    { name: 'backend', testMatch: '**/backend.spec.ts' },
+    {
+      name: 'backend',
+      testMatch: ['**/backend.spec.ts', '**/rate-limits.spec.ts'],
+    },
     {
       name: 'frontend',
       testMatch: '**/frontend.spec.ts',

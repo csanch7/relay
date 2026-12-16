@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Relay.Middleware;
 
 namespace Relay.Controllers.ReplayDelivery
 {
@@ -10,10 +12,12 @@ namespace Relay.Controllers.ReplayDelivery
     public class ReplayDeliveryController(ReplayDeliveryLogic replayDeliveryLogic) : ControllerBase
     {
         [HttpPost("deliveries/{id:guid}/replay")]
+        [EnableRateLimiting(RelayRateLimits.Replay)]
         [ProducesResponseType(StatusCodes.Status202Accepted)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status409Conflict)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
         public async Task<ActionResult> ReplayDeliveryHandler(
             Guid id, CancellationToken cancellationToken)
         {

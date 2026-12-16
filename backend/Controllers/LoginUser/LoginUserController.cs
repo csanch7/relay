@@ -1,22 +1,33 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Relay.Middleware;
 
 namespace Relay.Controllers.LoginUser
 {
     [ApiController]
     [Route("")]
-    public class LoginUserController(LoginUserLogic loginUserLogic) : ControllerBase
+    public class LoginUserController(LoginUserLogic loginUserLogic, LoginFailureThrottle failureThrottle) : ControllerBase
     {
 
         [HttpPost("login")]
+        [EnableRateLimiting(RelayRateLimits.Login)]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> LoginUser(
             [FromBody] LoginUserRequestDTO request,
             CancellationToken cancellationToken)
         {
+            var loginKey = request.Email.Trim().ToUpperInvariant();
+            if (failureThrottle.GetRetryAfter(loginKey) is TimeSpan retryAfter)
+            {
+                RelayRateLimits.SetRetryAfter(Response, retryAfter);
+                return StatusCode(StatusCodes.Status429TooManyRequests);
+            }
+
             try
             {
                 var principal = await loginUserLogic.ValidateUser(
@@ -25,9 +36,11 @@ namespace Relay.Controllers.LoginUser
 
                 if (principal is null)
                 {
+                    failureThrottle.RecordFailure(loginKey);
                     return Unauthorized();
                 }
 
+                failureThrottle.Reset(loginKey);
                 await HttpContext.SignInAsync(
                     CookieAuthenticationDefaults.AuthenticationScheme,
                     principal,

@@ -13,6 +13,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
+builder.Services.AddRelayRateLimits(builder.Configuration.GetValue<bool>("RENDER"));
 
 var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Relay");
 var keyDirectory = builder.Configuration["DataProtection:KeyDirectory"];
@@ -41,9 +42,12 @@ else
 
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddHttpClient(WebhookDeliveryHandler.WebhookClientName)
-    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+    .ConfigurePrimaryHttpMessageHandler(services => new SocketsHttpHandler
     {
         UseCookies = false,
+        UseProxy = false,
+        AllowAutoRedirect = false,
+        ConnectCallback = services.GetRequiredService<DestinationUrlValidator>().ConnectAsync,
         // A capped preview leaves the rest of the response unread.
         MaxResponseDrainSize = 0
     });
@@ -126,6 +130,7 @@ if (!app.Environment.IsDevelopment())
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 var api = app.MapGroup("/api");
 api.MapControllers();

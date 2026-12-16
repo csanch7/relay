@@ -48,7 +48,13 @@ The backend tests cover webhook signatures, retry exhaustion, replay, database e
 
 GitHub Actions runs the tests and builds the frontend and Docker image on pull requests and pushes to `main`. After applying any pending Neon migrations, connect this GitHub repository to Render as a Blueprint. The Blueprint specifies an Ohio web service on the paid 0.5 CPU, 512 MB plan, prompts for the Neon and AWS settings, and enables **After CI Checks Pass** for subsequent deploys. [Render Blueprints](https://render.com/docs/blueprint-spec) · [Render deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
 
+## Rate limits
+
+Relay limits registration and login attempts by IP, applies an account cooldown after repeated failed logins, and limits event submission, replay, and API key rotation by account. A rate-limited request returns `429 Too Many Requests` with `Retry-After` in seconds. Limits are held in memory per running instance and reset on restart.
+
 ## Send an example event
+
+Relay delivers to public HTTPS endpoints. It checks resolved addresses when opening each outbound connection and records redirect responses as failed attempts. Development can explicitly allow local destinations with `Webhooks__AllowLocalDestinations=true`.
 
 1. Register in Relay and save the API key shown after registration.
 2. In **Destinations**, add a publicly reachable HTTPS webhook URL you control and set its event type to `order.created`.

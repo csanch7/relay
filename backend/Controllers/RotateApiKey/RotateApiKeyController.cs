@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Relay.Middleware;
 
 namespace Relay.Controllers.RotateApiKey
 {
@@ -10,9 +12,11 @@ namespace Relay.Controllers.RotateApiKey
     public class RotateApiKeyController(RotateApiKeyLogic rotateApiKeyLogic) : ControllerBase
     {
         [HttpPost("user/api-key")]
+        [EnableRateLimiting(RelayRateLimits.RotateApiKey)]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(RotateApiKeyResponseDTO))]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<RotateApiKeyResponseDTO>> HandleRotateApiKey()
         {
