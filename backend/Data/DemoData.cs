@@ -37,6 +37,7 @@ namespace Relay.Data
             if (existingUserId is Guid demoUserId)
             {
                 await BackfillAttemptsAsync(db, demoUserId, protector);
+                await SeedDailyDeliveriesAsync(db, demoUserId, protector);
                 return;
             }
 
@@ -55,73 +56,133 @@ namespace Relay.Data
 
             foreach (var sample in Samples)
             {
-                AddSample(sample.Url, sample.Type, now.AddMinutes(-sample.MinutesAgo),
+                var (destination, signingSecret) = AddDestination(db, user.Id, sample.Url, sample.Type, protector);
+                AddDelivery(db, destination, signingSecret, $"demo-{sample.Type}",
+                    now.AddMinutes(-sample.MinutesAgo),
+                    sample.DeliveredAfterSeconds.HasValue ? DeliveryStatus.Delivered : DeliveryStatus.Failed,
                     sample.DeliveredAfterSeconds, sample.Attempts);
             }
 
             await db.SaveChangesAsync();
+            await SeedDailyDeliveriesAsync(db, user.Id, protector);
+        }
 
-            void AddSample(
-                string destinationUrl,
-                string type,
-                DateTime createdAt,
-                int? deliveredAfterSeconds,
-                SampleAttempt[] attempts)
+        private static async Task SeedDailyDeliveriesAsync(RelayDbContext db, Guid userId, IDataProtector protector)
+        {
+            const int deliveriesPerStatus = 20;
+            var now = DateTime.Now;
+            var start = now.Date;
+            var prefix = $"demo-daily-{start:yyyy-MM-dd}-";
+            var existingKeys = await db.Deliveries
+                .Where(delivery => delivery.UserId == userId && delivery.IdempotencyKey.StartsWith(prefix))
+                .Select(delivery => delivery.IdempotencyKey)
+                .ToListAsync();
+            var seededKeys = existingKeys.ToHashSet();
+
+            var statuses = new[] { DeliveryStatus.Delivered, DeliveryStatus.InProgress, DeliveryStatus.Failed };
+            for (var group = 0; group < statuses.Length; group++)
             {
-                var signingSecret = secrets.GenerateSigningSecret();
-                var destination = new Destination
+                var status = statuses[group];
+                var sample = Samples[group];
+                var keys = Enumerable.Range(0, deliveriesPerStatus)
+                    .Select(index => $"{prefix}{status}-{index:D2}")
+                    .ToArray();
+                if (keys.All(seededKeys.Contains)) continue;
+
+                var destination = await db.Destinations
+                    .Where(destination => destination.UserId == userId && destination.ArchivedAtUtc == null
+                        && destination.Url == sample.Url && destination.EventType == sample.Type)
+                    .OrderBy(destination => destination.Id)
+                    .FirstOrDefaultAsync();
+
+                string signingSecret;
+                if (destination is null)
                 {
-                    Id = Guid.NewGuid(),
-                    UserId = user.Id,
-                    Url = destinationUrl,
-                    EventType = type,
-                    EncryptedSigningSecret = protector.Protect(signingSecret),
-                    IsActive = true,
-                };
-                db.Destinations.Add(destination);
-
-                var evt = new WebhookDelivery
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = user.Id,
-                    IdempotencyKey = $"demo-{type}",
-                    EventType = type,
-                    Payload = JsonSerializer.SerializeToElement(new { sample = true }),
-                    CreatedAt = createdAt,
-                    DestinationId = destination.Id,
-                    Status = deliveredAfterSeconds.HasValue ? DeliveryStatus.Delivered : DeliveryStatus.Failed,
-                    TotalAttempts = attempts.Length,
-                    AttemptsInCurrentRun = attempts.Length,
-                    DeliveredAt = deliveredAfterSeconds is int seconds ? createdAt.AddSeconds(seconds) : null,
-                };
-                db.Deliveries.Add(evt);
-
-                var payload = JsonSerializer.SerializeToUtf8Bytes(evt.Payload);
-                var attemptedAt = createdAt;
-                for (var index = 0; index < attempts.Length; index++)
-                {
-                    var (response, elapsedMs, responseBody) = attempts[index];
-                    var attemptNumber = index + 1;
-                    var (timestamp, signature) = WebhookSignature.Create(attemptedAt, payload, signingSecret);
-                    DateTime? retryScheduledFor = attemptNumber < attempts.Length
-                        ? NextSampleAttempt(attemptedAt, elapsedMs, attemptNumber)
-                        : null;
-
-                    db.DeliveryAttempts.Add(new DeliveryAttempt
-                    {
-                        Id = Guid.NewGuid(),
-                        DeliveryId = evt.Id,
-                        AttemptNumber = attemptNumber,
-                        RequestTimestamp = timestamp,
-                        RequestSignature = signature,
-                        RetryScheduledFor = retryScheduledFor,
-                        Outcome = response,
-                        ResponseBodyPreview = responseBody,
-                        DurationMs = elapsedMs,
-                    });
-
-                    attemptedAt = retryScheduledFor ?? attemptedAt;
+                    (destination, signingSecret) = AddDestination(db, userId, sample.Url, sample.Type, protector);
                 }
+                else
+                {
+                    signingSecret = protector.Unprotect(destination.EncryptedSigningSecret);
+                }
+
+                for (var i = 0; i < keys.Length; i++)
+                {
+                    if (seededKeys.Contains(keys[i])) continue;
+
+                    var position = i * statuses.Length + group;
+                    var createdAt = start.AddTicks((now - start).Ticks * position / (deliveriesPerStatus * statuses.Length));
+                    AddDelivery(db, destination, signingSecret, keys[i], createdAt, status,
+                        status == DeliveryStatus.Delivered ? sample.DeliveredAfterSeconds : null,
+                        status == DeliveryStatus.InProgress ? [] : sample.Attempts);
+                }
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        private static (Destination Destination, string SigningSecret) AddDestination(
+            RelayDbContext db, Guid userId, string url, string type, IDataProtector protector)
+        {
+            var signingSecret = new SecretGenerator().GenerateSigningSecret();
+            var destination = new Destination
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Url = url,
+                EventType = type,
+                EncryptedSigningSecret = protector.Protect(signingSecret),
+                IsActive = true,
+            };
+            db.Destinations.Add(destination);
+            return (destination, signingSecret);
+        }
+
+        private static void AddDelivery(
+            RelayDbContext db, Destination destination, string signingSecret, string idempotencyKey,
+            DateTime createdAt, DeliveryStatus status, int? deliveredAfterSeconds, SampleAttempt[] attempts)
+        {
+            var evt = new WebhookDelivery
+            {
+                Id = Guid.NewGuid(),
+                UserId = destination.UserId,
+                IdempotencyKey = idempotencyKey,
+                EventType = destination.EventType,
+                Payload = JsonSerializer.SerializeToElement(new { sample = true }),
+                CreatedAt = createdAt,
+                DestinationId = destination.Id,
+                Status = status,
+                PublishState = PublishState.Published,
+                TotalAttempts = attempts.Length,
+                AttemptsInCurrentRun = attempts.Length,
+                DeliveredAt = deliveredAfterSeconds is int seconds ? createdAt.AddSeconds(seconds) : null,
+            };
+            db.Deliveries.Add(evt);
+
+            var payload = JsonSerializer.SerializeToUtf8Bytes(evt.Payload);
+            var attemptedAt = createdAt;
+            for (var index = 0; index < attempts.Length; index++)
+            {
+                var (response, elapsedMs, responseBody) = attempts[index];
+                var attemptNumber = index + 1;
+                var (timestamp, signature) = WebhookSignature.Create(attemptedAt, payload, signingSecret);
+                DateTime? retryScheduledFor = attemptNumber < attempts.Length
+                    ? NextSampleAttempt(attemptedAt, elapsedMs, attemptNumber)
+                    : null;
+
+                db.DeliveryAttempts.Add(new DeliveryAttempt
+                {
+                    Id = Guid.NewGuid(),
+                    DeliveryId = evt.Id,
+                    AttemptNumber = attemptNumber,
+                    RequestTimestamp = timestamp,
+                    RequestSignature = signature,
+                    RetryScheduledFor = retryScheduledFor,
+                    Outcome = response,
+                    ResponseBodyPreview = responseBody,
+                    DurationMs = elapsedMs,
+                });
+
+                attemptedAt = retryScheduledFor ?? attemptedAt;
             }
         }
 
