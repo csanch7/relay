@@ -1,7 +1,11 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
-import { DeliveryStatusCode } from '../src/api/contracts'
+import {
+  DeliveryStatusCode,
+  parseDeliveryHistory,
+  parseDeliverySummaries,
+} from '../src/api/contracts'
 import type { CreateDestinationResponse } from '../src/api/contracts'
 import {
   newAccountEmail,
@@ -736,4 +740,68 @@ test('routes an event only to active destinations subscribed to its type', async
     DeliveryStatusCode.Delivered,
   ])
   expect(relay.sqs.published).toHaveLength(2)
+})
+
+test('paginates deliveries with identical creation timestamps', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  for (let i = 0; i < 16; i++) {
+    await addDestination(request, relay.sqs.webhookUrl)
+  }
+  relay.sqs.webhookStatuses.push(...Array<number>(17).fill(400))
+  await submitEvent(request, subscription.apiKey, eventType)
+
+  const first = await request.get('/api/deliveries', {
+    params: { dateCursor: new Date().toISOString() },
+  })
+  expect(first.status()).toBe(200)
+  const deliveries = parseDeliveryHistory(await first.json())
+  expect(deliveries).toHaveLength(16)
+  expect(new Set(deliveries.map((delivery) => delivery.createdAt)).size).toBe(1)
+
+  const cursor = deliveries[14]
+  const second = await request.get('/api/deliveries', {
+    params: { dateCursor: cursor.createdAt, cursorId: cursor.id },
+  })
+  expect(second.status()).toBe(200)
+  const remaining = parseDeliveryHistory(await second.json())
+  expect(remaining).toHaveLength(2)
+  expect(remaining[0].id).toBe(deliveries[15].id)
+  expect(
+    new Set([...deliveries.slice(0, 15), ...remaining].map((item) => item.id))
+      .size,
+  ).toBe(17)
+
+  const recent = await request.get('/api/deliveries/recent')
+  expect(recent.ok()).toBe(true)
+  expect(
+    parseDeliverySummaries(await recent.json()).map((item) => item.id),
+  ).toEqual(deliveries.map((item) => item.id))
+  const recentNext = await request.get('/api/deliveries/recent', {
+    params: { dateCursor: cursor.createdAt, cursorId: cursor.id },
+  })
+  expect(recentNext.ok()).toBe(true)
+  expect(
+    parseDeliverySummaries(await recentNext.json()).map((item) => item.id),
+  ).toEqual(remaining.map((item) => item.id))
+
+  await expect
+    .poll(() => relay.sqs.deleted.length, { timeout: 20_000 })
+    .toBe(17)
+  const failed = await request.get('/api/deliveries/failed')
+  expect(failed.ok()).toBe(true)
+  const failedPage = parseDeliverySummaries(await failed.json())
+  expect(failedPage.map((item) => item.id)).toEqual(
+    deliveries.slice(0, 6).map((item) => item.id),
+  )
+  const failedCursor = failedPage[4]
+  const failedNext = await request.get('/api/deliveries/failed', {
+    params: { dateCursor: failedCursor.createdAt, cursorId: failedCursor.id },
+  })
+  expect(failedNext.ok()).toBe(true)
+  expect(
+    parseDeliverySummaries(await failedNext.json()).map((item) => item.id),
+  ).toEqual(deliveries.slice(5, 11).map((item) => item.id))
 })

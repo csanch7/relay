@@ -5,12 +5,22 @@ namespace Relay.Controllers.GetDestinationList
 {
     public class GetDestinationListLogic(RelayDbContext db)
     {
-        public virtual async Task<GetDestinationListResponseDTO[]> GetDestinationList(Guid userId)
+        public virtual async Task<GetDestinationListResponseDTO[]> GetDestinationList(
+            Guid userId,
+            Guid? cursorId = null)
         {
-            GetDestinationListResponseDTO[] destinations = await db.Destinations
+            var query = db.Destinations
                 .AsNoTracking()
-                .OrderBy(x => x.Url)
-                .Where(destination => destination.UserId == userId && destination.ArchivedAtUtc == null)
+                .Where(destination => destination.UserId == userId && destination.ArchivedAtUtc == null);
+
+            if (cursorId is Guid id)
+            {
+                query = query.Where(destination => destination.Id.CompareTo(id) > 0);
+            }
+
+            GetDestinationListResponseDTO[] destinations = await query
+                .OrderBy(destination => destination.Id)
+                .Take(16)
                 .Select(x => new GetDestinationListResponseDTO
                 {
                     Id = x.Id,

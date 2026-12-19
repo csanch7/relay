@@ -6,26 +6,55 @@ import {
 } from '../api/contracts'
 import { api } from './api'
 
-export async function listDeliveries(signal?: AbortSignal) {
-  const response = await api.get('deliveries', { signal })
+export interface DeliveryCursor {
+  createdAt: string
+  id?: string
+}
+
+export async function listDeliveries(
+  cursor: DeliveryCursor,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams()
+
+  params.set('dateCursor', cursor.createdAt)
+  if (cursor.id) params.set('cursorId', cursor.id)
+
+  const response = await api.get('deliveries', { params, signal })
   return parseDeliveryHistory(response.data)
 }
 
-async function getDeliverySummaries(path: string, signal: AbortSignal) {
-  const response = await api.get(path, { signal })
+async function getDeliverySummaries(
+  path: string,
+  cursor: DeliveryCursor | undefined,
+  signal: AbortSignal,
+) {
+  const response = await api.get(path, {
+    params: { dateCursor: cursor?.createdAt, cursorId: cursor?.id },
+    signal,
+  })
   return parseDeliverySummaries(response.data)
 }
 
-export function getRecentDeliveries(signal: AbortSignal) {
-  return getDeliverySummaries('deliveries/recent', signal)
+export function getRecentDeliveries(
+  cursor: DeliveryCursor | undefined,
+  signal: AbortSignal,
+) {
+  return getDeliverySummaries('deliveries/recent', cursor, signal)
 }
 
-export function getInProgressDeliveries(signal: AbortSignal) {
-  return getDeliverySummaries('deliveries/in-progress', signal)
+export function getInProgressDeliveries(
+  cursor: DeliveryCursor | undefined,
+  signal: AbortSignal,
+) {
+  return getDeliverySummaries('deliveries/in-progress', cursor, signal)
 }
 
-export function getFailedDeliveries(signal: AbortSignal) {
-  return getDeliverySummaries('deliveries/failed', signal)
+export function getFailedDeliveries(
+  cursor: DeliveryCursor | undefined,
+  signal: AbortSignal,
+) {
+  return getDeliverySummaries('deliveries/failed', cursor, signal)
 }
 
 export async function getOverviewStats(signal: AbortSignal) {

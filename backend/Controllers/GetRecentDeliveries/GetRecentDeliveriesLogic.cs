@@ -8,7 +8,9 @@ namespace Relay.Controllers.GetRecentDeliveries
     public class GetRecentDeliveriesLogic(RelayDbContext db)
     {
         public virtual async Task<GetRecentDeliveriesResponseDTO> GetRecentDeliveriesAsync(
-            Guid userId
+            Guid userId,
+            DateTime? dateCursor = null,
+            Guid? cursorId = null
         )
         {
 
@@ -21,6 +23,7 @@ namespace Relay.Controllers.GetRecentDeliveries
                     .Where(evt => evt.UserId == userId
                         && evt.CreatedAt >= today
                         && evt.CreatedAt < tomorrow)
+                    .BeforeCursor(dateCursor, cursorId)
                     .Join(
                         db.Destinations.Where(destination => destination.UserId == userId),
                         evt => evt.DestinationId,
@@ -37,6 +40,8 @@ namespace Relay.Controllers.GetRecentDeliveries
                             CanReplay = evt.Status == DeliveryStatus.Failed && destination.ArchivedAtUtc == null,
                         })
                     .OrderByDescending(item => item.CreatedAt)
+                    .ThenByDescending(item => item.Id)
+                    .Take(16)
                     .ToArrayAsync();
 
                 return new GetRecentDeliveriesResponseDTO { Deliveries = recentDeliveries };

@@ -10,11 +10,14 @@ namespace Relay.Controllers.GetDeliveriesByStatus
         public async Task<GetDeliveriesByStatusResponseDTO> GetDeliveriesAsync(
             Guid userId,
             DeliveryStatus status,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            DateTime? dateCursor = null,
+            Guid? cursorId = null)
         {
 
             var deliveries = await db.Deliveries
                 .Where(evt => evt.UserId == userId && evt.Status == status)
+                .BeforeCursor(dateCursor, cursorId)
                 .Join(
                     db.Destinations.Where(destination => destination.UserId == userId),
                     evt => evt.DestinationId,
@@ -31,7 +34,8 @@ namespace Relay.Controllers.GetDeliveriesByStatus
                         CanReplay = evt.Status == DeliveryStatus.Failed && destination.ArchivedAtUtc == null,
                     })
                 .OrderByDescending(evt => evt.CreatedAt)
-                .ThenBy(evt => evt.Id)
+                .ThenByDescending(evt => evt.Id)
+                .Take(6)
                 .ToArrayAsync(cancellationToken);
 
 

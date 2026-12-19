@@ -214,12 +214,136 @@ test('shows endpoint validation and keeps destination changes after a reload', a
   ).toBeVisible()
   await page.reload()
   await expect(
-    page.getByRole('heading', { name: 'Saved destinations' }),
+    page.getByRole('heading', { name: 'Destinations', exact: true }),
   ).toBeVisible()
   await expect(
     page.getByText('No destinations yet', { exact: false }),
   ).toBeVisible()
   await expect(page.getByRole('link', { name: url })).toHaveCount(0)
+})
+
+test('paginates destinations and returns to the previous page after archiving the final item', async ({
+  page,
+  request,
+  relay,
+}) => {
+  const email = newAccountEmail()
+  const registration = await request.post('/api/register', {
+    data: { email, password },
+  })
+  expect(registration.ok()).toBe(true)
+  await page.goto('/destinations')
+  await signIn(page, email)
+  await expect(
+    page.getByRole('heading', { name: 'Destinations', exact: true }),
+  ).toBeVisible()
+
+  for (let i = 0; i < 16; i++) {
+    const created = await page.request.post('/api/destinations', {
+      data: { url: relay.sqs.webhookUrl, eventType: `order.created.${i}` },
+    })
+    expect(created.ok()).toBe(true)
+  }
+  const firstBatch = await page.request.get('/api/destinations')
+  expect(await firstBatch.json()).toHaveLength(16)
+  await page.reload()
+
+  const list = page.getByRole('list', { name: 'Saved destinations' })
+  const pagination = page.getByRole('navigation', {
+    name: 'Destinations pagination',
+  })
+  const next = pagination.getByRole('button', { name: 'Next' })
+  const previous = pagination.getByRole('button', { name: 'Previous' })
+  await expect(list.getByRole('listitem')).toHaveCount(15)
+  const firstPage = await list
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+  await expect(previous).toBeDisabled()
+  await next.click()
+  await expect(pagination.getByText('Page 2')).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  expect(firstPage).not.toContain(
+    await list.getByRole('link').getAttribute('href'),
+  )
+  await expect(next).toBeDisabled()
+
+  await previous.click()
+  await expect(pagination.getByText('Page 1')).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(15)
+  expect(
+    await list
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+  ).toEqual(firstPage)
+  await next.click()
+  await expect(pagination.getByText('Page 2')).toBeVisible()
+  await list.getByRole('button', { name: /Archive/ }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(15)
+  await expect(pagination.getByText('Page 1')).toBeVisible()
+  await expect(previous).toBeDisabled()
+  await expect(next).toBeDisabled()
+})
+
+test('paginates signed destinations and preserves access to signing secrets', async ({
+  page,
+  request,
+  relay,
+}) => {
+  const email = newAccountEmail()
+  const registration = await request.post('/api/register', {
+    data: { email, password },
+  })
+  expect(registration.ok()).toBe(true)
+  await page.goto('/signed-destinations')
+  await signIn(page, email)
+  await expect(page.getByRole('heading', { name: 'Endpoints' })).toBeVisible()
+
+  for (let i = 0; i < 17; i++) {
+    const created = await page.request.post('/api/destinations', {
+      data: { url: relay.sqs.webhookUrl, eventType: `order.created.${i}` },
+    })
+    expect(created.ok()).toBe(true)
+  }
+  const firstBatch = await page.request.get('/api/destinations')
+  expect(await firstBatch.json()).toHaveLength(16)
+  await page.reload()
+
+  const list = page.getByRole('list', { name: 'Endpoints' })
+  const pagination = page.getByRole('navigation', {
+    name: 'Signed destinations pagination',
+  })
+  const next = pagination.getByRole('button', { name: 'Next' })
+  const previous = pagination.getByRole('button', { name: 'Previous' })
+  await expect(list.getByRole('listitem')).toHaveCount(15)
+  const firstPage = await list
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+  await expect(previous).toBeDisabled()
+  await next.click()
+  await expect(pagination.getByText('Page 2')).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(next).toBeDisabled()
+  for (const link of await list
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))) {
+    expect(firstPage).not.toContain(link)
+  }
+
+  const endpoint = list.getByRole('listitem').first()
+  await endpoint
+    .getByRole('button', { name: 'Show encrypted signing secret' })
+    .click()
+  await expect(
+    endpoint.getByRole('button', { name: 'Hide encrypted signing secret' }),
+  ).toBeVisible()
+  await previous.click()
+  await expect(pagination.getByText('Page 1')).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(15)
+  expect(
+    await list
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
+  ).toEqual(firstPage)
 })
 
 test('rotates an API key in settings and revokes the old key', async ({

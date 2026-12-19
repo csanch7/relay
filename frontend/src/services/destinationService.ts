@@ -23,16 +23,24 @@ export async function getDestination(
 }
 
 export async function getDestinationList(
+  cursorId: string | undefined,
   signal?: AbortSignal,
 ): Promise<Destination[]> {
-  const response = await api.get('/destinations', { signal })
+  const response = await api.get('/destinations', {
+    params: { cursorId },
+    signal,
+  })
   return parseDestinationListResponse(response.data)
 }
 
 export async function getSignedDestinationList(
+  cursorId: string | undefined,
   signal?: AbortSignal,
 ): Promise<SignedDestination[]> {
-  const response = await api.get('/destinations', { signal })
+  const response = await api.get('/destinations', {
+    params: { cursorId },
+    signal,
+  })
   return parseSignedDestinationListResponse(response.data)
 }
 

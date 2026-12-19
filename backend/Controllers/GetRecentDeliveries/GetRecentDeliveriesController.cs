@@ -12,7 +12,9 @@ namespace Relay.Controllers.GetRecentDeliveries
         [HttpGet("deliveries/recent")]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(GetRecentDeliveriesResponseDTO))]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public async Task<ActionResult<GetRecentDeliveriesResponseDTO>> GetRecentDeliveries()
+        public async Task<ActionResult<GetRecentDeliveriesResponseDTO>> GetRecentDeliveries(
+            [FromQuery] DateTime? dateCursor,
+            [FromQuery] Guid? cursorId)
         {
             try
             {
@@ -22,7 +24,9 @@ namespace Relay.Controllers.GetRecentDeliveries
                     return Unauthorized();
                 }
 
-                return Ok(await getRecentDeliveriesLogic.GetRecentDeliveriesAsync(userId));
+                if (cursorId.HasValue && !dateCursor.HasValue) return BadRequest();
+
+                return Ok(await getRecentDeliveriesLogic.GetRecentDeliveriesAsync(userId, dateCursor, cursorId));
             }
             catch (Exception)
             {

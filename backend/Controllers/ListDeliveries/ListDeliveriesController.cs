@@ -12,7 +12,10 @@ namespace Relay.Controllers.ListDeliveries
         [HttpGet("deliveries")]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(ListDeliveriesResponseDTO))]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public async Task<ActionResult<ListDeliveriesResponseDTO>> ListDeliveries()
+        public async Task<ActionResult<ListDeliveriesResponseDTO>> ListDeliveries(
+            [FromQuery] string dateCursor,
+            [FromQuery] Guid? cursorId
+        )
         {
             try
             {
@@ -22,7 +25,12 @@ namespace Relay.Controllers.ListDeliveries
                     return Unauthorized();
                 }
 
-                return Ok(await listDeliveriesLogic.ListDeliveriesAsync(userId));
+                if (!DateTime.TryParse(dateCursor, out DateTime cursor))
+                {
+                    return BadRequest();
+                }
+
+                return Ok(await listDeliveriesLogic.ListDeliveriesAsync(userId, cursor, cursorId));
             }
             catch (Exception)
             {

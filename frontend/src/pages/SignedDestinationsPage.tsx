@@ -2,6 +2,7 @@ import { destinationPath } from '../paths'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SignedDestination } from '../api/contracts'
+import ListPagination from '../components/ListPagination'
 import { getSignedDestinationList } from '../services/destinationService'
 
 function SigningSecret({ value }: { value: string }) {
@@ -44,26 +45,44 @@ function SignedDestinationsPage() {
     'loading',
   )
   const [listRequest, setListRequest] = useState(0)
+  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
+  const [next, setNext] = useState<string>()
   const listHeading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     const controller = new AbortController()
-    getSignedDestinationList(controller.signal)
+    getSignedDestinationList(cursors[cursors.length - 1], controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return
-        setDestinations(response)
+        if (response.length === 0 && cursors.length > 1) {
+          setCursors((previous) => previous.slice(0, -1))
+          return
+        }
+
+        setDestinations(response.slice(0, 15))
+        setNext(response.length > 15 ? response[14].id : undefined)
         setListState('ready')
       })
       .catch(() => {
         if (!controller.signal.aborted) setListState('error')
       })
     return () => controller.abort()
-  }, [listRequest])
+  }, [listRequest, cursors])
 
   function retryList() {
     listHeading.current?.focus()
     setListState('loading')
     setListRequest((current) => current + 1)
+  }
+
+  function handleNext(cursorId: string) {
+    setListState('loading')
+    setCursors((previous) => [...previous, cursorId])
+  }
+
+  function handlePrevious() {
+    setListState('loading')
+    setCursors((previous) => previous.slice(0, -1))
   }
 
   return (
@@ -87,12 +106,6 @@ function SignedDestinationsPage() {
           <h2 id="signed-endpoints" ref={listHeading} tabIndex={-1}>
             Endpoints
           </h2>
-          {listState === 'ready' && destinations.length > 0 && (
-            <p>
-              {destinations.length}{' '}
-              {destinations.length === 1 ? 'endpoint' : 'endpoints'}
-            </p>
-          )}
         </header>
         {listState === 'loading' && (
           <p className="content-state content-state-loading" role="status">
@@ -134,6 +147,17 @@ function SignedDestinationsPage() {
               </li>
             ))}
           </ul>
+        )}
+        {(destinations.length > 0 || cursors.length > 1 || next) && (
+          <ListPagination
+            label="Signed destinations pagination"
+            page={cursors.length}
+            loading={listState === 'loading'}
+            canGoPrevious={cursors.length > 1}
+            canGoNext={!!next && listState === 'ready'}
+            onPrevious={handlePrevious}
+            onNext={() => next && handleNext(next)}
+          />
         )}
       </section>
     </main>

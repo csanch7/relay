@@ -4,6 +4,7 @@ import { getRecentDeliveries } from '../services/deliveryService'
 import type { DeliveryReplay } from '../hooks/useDeliveryReplay'
 import { useOverviewDeliveries } from '../hooks/useOverviewDeliveries'
 import { DeliveryStatus, DeliveryTimestamp } from './DeliveryPresentation'
+import ListPagination from './ListPagination'
 
 interface RecentDeliveriesProps {
   request: number
@@ -16,10 +17,16 @@ export default function RecentDeliveries({
   onRefresh,
   replay,
 }: RecentDeliveriesProps) {
-  const { deliveries, loading, error } = useOverviewDeliveries(
-    getRecentDeliveries,
-    request,
-  )
+  const {
+    deliveries,
+    loading,
+    error,
+    page,
+    canGoNext,
+    canGoPrevious,
+    nextPage,
+    previousPage,
+  } = useOverviewDeliveries(getRecentDeliveries, request, 15)
   const replayFeedback =
     replay.feedback?.section === 'today' ? replay.feedback : null
 
@@ -30,6 +37,16 @@ export default function RecentDeliveries({
     >
       <div className="workspace-panel-heading delivery-heading">
         <h2 id="deliveries-today">Deliveries today</h2>
+        <ListPagination
+          compact
+          label="Deliveries today pagination"
+          page={page}
+          loading={loading}
+          canGoPrevious={canGoPrevious && replay.replayingDeliveryId === null}
+          canGoNext={canGoNext && replay.replayingDeliveryId === null}
+          onPrevious={previousPage}
+          onNext={nextPage}
+        />
       </div>
       {replayFeedback && (
         <p

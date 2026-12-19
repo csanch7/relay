@@ -2,11 +2,9 @@ import { destinationPath } from '../paths'
 import { isAxiosError } from 'axios'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import type {
-  CreateDestinationResponse,
-  Destination,
-} from '../api/contracts'
+import type { CreateDestinationResponse, Destination } from '../api/contracts'
 import CopyableValue from '../components/CopyableValue'
+import ListPagination from '../components/ListPagination'
 import {
   createDestination,
   archiveDestination,
@@ -27,6 +25,8 @@ function DestinationsPage() {
     'loading',
   )
   const [listRequest, setListRequest] = useState(0)
+  const [cursors, setCursors] = useState<(string | undefined)[]>([undefined])
+  const [next, setNext] = useState<string>()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [archivingId, setArchivingId] = useState<string | null>(null)
   const [updatingId, setUpdatingId] = useState<string | null>(null)
@@ -35,21 +35,27 @@ function DestinationsPage() {
   const dialogHeading = useRef<HTMLHeadingElement>(null)
   const urlInput = useRef<HTMLInputElement>(null)
   const eventTypeInput = useRef<HTMLInputElement>(null)
-  const savedHeading = useRef<HTMLHeadingElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     const controller = new AbortController()
-    getDestinationList(controller.signal)
+    getDestinationList(cursors[cursors.length - 1], controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return
-        setDestinations(response)
+        if (response.length === 0 && cursors.length > 1) {
+          setCursors((previous) => previous.slice(0, -1))
+          return
+        }
+
+        setDestinations(response.slice(0, 15))
+        setNext(response.length > 15 ? response[14].id : undefined)
         setListState('ready')
       })
       .catch(() => {
         if (!controller.signal.aborted) setListState('error')
       })
     return () => controller.abort()
-  }, [listRequest])
+  }, [listRequest, cursors])
 
   useEffect(() => {
     if (created) dialogHeading.current?.focus()
@@ -66,10 +72,24 @@ function DestinationsPage() {
     createButton.current?.focus()
   }
 
-  function retryList() {
-    savedHeading.current?.focus()
+  function reloadList() {
     setListState('loading')
     setListRequest((current) => current + 1)
+  }
+
+  function retryList() {
+    heading.current?.focus()
+    reloadList()
+  }
+
+  function handleNext(cursorId: string) {
+    setListState('loading')
+    setCursors((previous) => [...previous, cursorId])
+  }
+
+  function handlePrevious() {
+    setListState('loading')
+    setCursors((previous) => previous.slice(0, -1))
   }
 
   async function handleArchive(
@@ -94,6 +114,7 @@ function DestinationsPage() {
         current.filter((destination) => destination.id !== destinationId),
       )
       setArchiveMessage('Destination archived.')
+      reloadList()
     } catch {
       setArchiveError('Unable to archive the destination. Try again.')
     } finally {
@@ -138,9 +159,8 @@ function DestinationsPage() {
         url: destinationUrl,
         eventType,
       })
-      const { signingSecret, ...savedDestination } = destination
-      setDestinations((current) => [...current, savedDestination])
-      setCreated({ ...savedDestination, signingSecret })
+      setCreated(destination)
+      reloadList()
       setUrl('')
       setEventType('')
     } catch (error) {
@@ -184,11 +204,15 @@ function DestinationsPage() {
     }
   }
 
+  const isMutating = isSubmitting || archivingId !== null || updatingId !== null
+
   return (
     <main className="workspace-page">
       <header className="workspace-heading">
         <div className="page-heading">
-          <h1>Destinations</h1>
+          <h1 ref={heading} tabIndex={-1}>
+            Destinations
+          </h1>
           <p>Choose where Relay sends your webhook events.</p>
         </div>
         <button
@@ -298,18 +322,7 @@ function DestinationsPage() {
         )}
       </dialog>
 
-      <section
-        className="panel workspace-panel destination-saved"
-        aria-labelledby="saved-destinations"
-      >
-        <header className="workspace-panel-heading">
-          <h2 id="saved-destinations" ref={savedHeading} tabIndex={-1}>
-            Saved destinations
-          </h2>
-          {listState === 'ready' && destinations.length > 0 && (
-            <p>{destinations.length} saved</p>
-          )}
-        </header>
+      <section className="panel workspace-panel destination-saved">
         {listState === 'loading' && (
           <p className="content-state content-state-loading" role="status">
             Loading destinations…
@@ -344,10 +357,7 @@ function DestinationsPage() {
               <span>Endpoint</span>
               <span>Status</span>
             </div>
-            <ul
-              className="destination-list"
-              aria-labelledby="saved-destinations"
-            >
+            <ul className="destination-list" aria-label="Saved destinations">
               {destinations.map((destination) => (
                 <li key={destination.id}>
                   <div className="destination-list-info">
@@ -407,6 +417,17 @@ function DestinationsPage() {
               ))}
             </ul>
           </div>
+        )}
+        {(destinations.length > 0 || cursors.length > 1 || next) && (
+          <ListPagination
+            label="Destinations pagination"
+            page={cursors.length}
+            loading={listState === 'loading'}
+            canGoPrevious={cursors.length > 1 && !isMutating}
+            canGoNext={!!next && listState === 'ready' && !isMutating}
+            onPrevious={handlePrevious}
+            onNext={() => next && handleNext(next)}
+          />
         )}
       </section>
     </main>

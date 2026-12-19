@@ -7,34 +7,63 @@ import {
   DeliveryTimestamp,
 } from '../components/DeliveryPresentation'
 import { listDeliveries } from '../services/deliveryService'
-
-const deliveryCount = new Intl.NumberFormat()
+import type { DeliveryCursor } from '../services/deliveryService'
+import ListPagination from '../components/ListPagination'
 
 export default function DeliveriesPage() {
   const [history, setHistory] = useState<
     DeliveryHistoryItem[] | 'loading' | 'error'
   >('loading')
   const [request, setRequest] = useState(0)
+  const [isPaging, setIsPaging] = useState(false)
+  const [next, setNext] = useState<DeliveryCursor>()
+  const [cursors, setCursors] = useState<DeliveryCursor[]>(() => [
+    { createdAt: new Date().toISOString() },
+  ])
   const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     const controller = new AbortController()
-
-    listDeliveries(controller.signal)
+    const cursor = cursors[cursors.length - 1]
+    listDeliveries(cursor, controller.signal)
       .then((deliveries) => {
-        if (!controller.signal.aborted) setHistory(deliveries)
+        if (!controller.signal.aborted) {
+          const page = deliveries.slice(0, 15)
+          const last = page.at(-1)
+
+          setHistory(page)
+          setIsPaging(false)
+          setNext(
+            deliveries.length > 15 && last
+              ? { createdAt: last.createdAt, id: last.id }
+              : undefined,
+          )
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setHistory('error')
+        if (!controller.signal.aborted) {
+          setHistory('error')
+          setIsPaging(false)
+        }
       })
 
     return () => controller.abort()
-  }, [request])
+  }, [request, cursors])
 
   function retry() {
     heading.current?.focus()
     setHistory('loading')
     setRequest((previous) => previous + 1)
+  }
+
+  function handleNext(next: DeliveryCursor) {
+    setIsPaging(true)
+    setCursors((prev) => [...prev, next])
+  }
+
+  function handlePrevious() {
+    setIsPaging(true)
+    setCursors((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))
   }
 
   return (
@@ -47,20 +76,7 @@ export default function DeliveriesPage() {
         </div>
       </header>
 
-      <section
-        className="panel workspace-panel delivery-panel event-history"
-        aria-labelledby="delivery-history"
-      >
-        <div className="workspace-panel-heading delivery-heading">
-          <h2 id="delivery-history">Delivery history</h2>
-          {Array.isArray(history) && history.length > 0 && (
-            <p className="event-history-total">
-              {deliveryCount.format(history.length)}{' '}
-              {history.length === 1 ? 'delivery' : 'deliveries'}
-            </p>
-          )}
-        </div>
-
+      <section className="panel workspace-panel delivery-panel event-history">
         {history === 'loading' && (
           <p
             className="content-state content-state-loading delivery-notice"
@@ -91,7 +107,7 @@ export default function DeliveriesPage() {
             <table
               className="event-history-table"
               role="table"
-              aria-labelledby="delivery-history"
+              aria-label="Delivery history"
             >
               <thead role="rowgroup">
                 <tr role="row">
@@ -168,6 +184,19 @@ export default function DeliveriesPage() {
               </tbody>
             </table>
           ))}
+        {(cursors.length > 1 ||
+          next ||
+          (Array.isArray(history) && history.length > 0)) && (
+          <ListPagination
+            label="Delivery history pagination"
+            page={cursors.length}
+            loading={isPaging}
+            canGoPrevious={cursors.length > 1 && history !== 'loading'}
+            canGoNext={!!next && Array.isArray(history)}
+            onPrevious={handlePrevious}
+            onNext={() => next && handleNext(next)}
+          />
+        )}
       </section>
     </main>
   )

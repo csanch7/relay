@@ -6,30 +6,36 @@ namespace Relay.Controllers.ListDeliveries
     public class ListDeliveriesLogic(RelayDbContext db)
     {
         public virtual async Task<ListDeliveriesResponseDTO> ListDeliveriesAsync(
-            Guid userId
+            Guid userId,
+            DateTime cursor,
+            Guid? cursorId = null
         )
         {
 
             try
             {
+                int batchSize = 16;
 
                 DeliveryHistoryItem[] deliveries = await db.Deliveries
-                    .Where(evt => evt.UserId == userId)
+                    .Where(del => del.UserId == userId)
+                    .BeforeCursor(cursor, cursorId)
                     .Join(
                         db.Destinations.Where(destination => destination.UserId == userId),
-                        evt => evt.DestinationId,
+                        delivery => delivery.DestinationId,
                         destination => destination.Id,
-                        (evt, destination) => new DeliveryHistoryItem
+                        (delivery, destination) => new DeliveryHistoryItem
                         {
-                            Id = evt.Id,
-                            EventType = evt.EventType,
-                            Status = evt.Status,
+                            Id = delivery.Id,
+                            EventType = delivery.EventType,
+                            Status = delivery.Status,
                             DestinationUrl = destination.Url,
-                            AttemptCount = evt.TotalAttempts,
-                            CreatedAt = evt.CreatedAt,
-                            IdempotencyKey = evt.IdempotencyKey,
+                            AttemptCount = delivery.TotalAttempts,
+                            CreatedAt = delivery.CreatedAt,
+                            IdempotencyKey = delivery.IdempotencyKey,
                         })
                     .OrderByDescending(item => item.CreatedAt)
+                    .ThenByDescending(item => item.Id)
+                    .Take(batchSize)
                     .ToArrayAsync();
 
                 return new ListDeliveriesResponseDTO { Deliveries = deliveries };

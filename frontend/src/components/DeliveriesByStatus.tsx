@@ -6,6 +6,7 @@ import {
 } from '../services/deliveryService'
 import type { DeliveryReplay } from '../hooks/useDeliveryReplay'
 import { useOverviewDeliveries } from '../hooks/useOverviewDeliveries'
+import ListPagination from './ListPagination'
 
 const createdFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -27,9 +28,19 @@ export default function DeliveriesByStatus({
 }: DeliveriesByStatusProps) {
   const failed = status === 'failed'
   const headingId = `${status}-deliveries`
-  const { deliveries, loading, error } = useOverviewDeliveries(
+  const {
+    deliveries,
+    loading,
+    error,
+    page,
+    canGoNext,
+    canGoPrevious,
+    nextPage,
+    previousPage,
+  } = useOverviewDeliveries(
     failed ? getFailedDeliveries : getInProgressDeliveries,
     request,
+    5,
   )
   const feedback =
     failed && replay.feedback?.section === 'failed' ? replay.feedback : null
@@ -43,7 +54,20 @@ export default function DeliveriesByStatus({
         <h2 id={headingId}>
           {failed ? 'Failed deliveries' : 'In-progress deliveries'}
         </h2>
-        {deliveries && !loading && !error && <p>{deliveries.length}</p>}
+        <ListPagination
+          compact
+          label={
+            failed
+              ? 'Failed deliveries pagination'
+              : 'In-progress deliveries pagination'
+          }
+          page={page}
+          loading={loading}
+          canGoPrevious={canGoPrevious && replay.replayingDeliveryId === null}
+          canGoNext={canGoNext && replay.replayingDeliveryId === null}
+          onPrevious={previousPage}
+          onNext={nextPage}
+        />
       </div>
       {feedback && (
         <p
