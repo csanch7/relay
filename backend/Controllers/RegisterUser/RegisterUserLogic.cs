@@ -2,6 +2,7 @@ using Relay.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Relay.Data.Models;
 using Relay.Middleware;
 
@@ -14,25 +15,23 @@ namespace Relay.Controllers.RegisterUser
     {
         private const int SqliteConstraintUnique = 2067;
 
-        public virtual async Task<RegisterUserResponseDTO> CreateUser(
+        public virtual async Task<RegisterUserResponseDTO?> CreateUser(
             RegisterUserRequestDTO request
         )
         {
+            var newApiKey = secretGenerator.GenerateApiKey();
+            User newUser = new()
+            {
+                Id = Guid.NewGuid(),
+                Email = request.Email,
+                PasswordHash = string.Empty,
+                ApiKeyHash = secretGenerator.HashApiKey(newApiKey)
+            };
+            newUser.PasswordHash = passwordHasher.HashPassword(newUser, request.Password);
+            db.Users.Add(newUser);
+
             try
             {
-                var newApiKey = secretGenerator.GenerateApiKey();
-
-                User newUser = new()
-                {
-                    Id = Guid.NewGuid(),
-                    Email = request.Email,
-                    PasswordHash = string.Empty,
-                    ApiKeyHash = secretGenerator.HashApiKey(newApiKey)
-
-                };
-                newUser.PasswordHash = passwordHasher.HashPassword(newUser, request.Password);
-
-                db.Users.Add(newUser);
                 await db.SaveChangesAsync();
                 return new RegisterUserResponseDTO
                 {
@@ -40,12 +39,12 @@ namespace Relay.Controllers.RegisterUser
                 };
             }
             catch (DbUpdateException ex) when (
-                ex.InnerException is SqliteException { SqliteExtendedErrorCode: SqliteConstraintUnique })
+                ex.InnerException is SqliteException { SqliteExtendedErrorCode: SqliteConstraintUnique } or
+                PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_Users_Email" })
             {
-                //fix later
-                throw;
+                db.Entry(newUser).State = EntityState.Detached;
+                return null;
             }
-
         }
     }
 }

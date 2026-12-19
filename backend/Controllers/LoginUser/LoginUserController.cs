@@ -21,6 +21,11 @@ namespace Relay.Controllers.LoginUser
             [FromBody] LoginUserRequestDTO request,
             CancellationToken cancellationToken)
         {
+            if (string.IsNullOrWhiteSpace(request.Email) || request.Email.Length > CredentialLimits.EmailLength)
+            {
+                return Unauthorized();
+            }
+
             var loginKey = request.Email.Trim().ToUpperInvariant();
             if (failureThrottle.GetRetryAfter(loginKey) is TimeSpan retryAfter)
             {
@@ -30,6 +35,12 @@ namespace Relay.Controllers.LoginUser
 
             try
             {
+                if (string.IsNullOrEmpty(request.Password) || request.Password.Length > CredentialLimits.PasswordLength)
+                {
+                    failureThrottle.RecordFailure(loginKey);
+                    return Unauthorized();
+                }
+
                 var principal = await loginUserLogic.ValidateUser(
                 request,
                 cancellationToken);

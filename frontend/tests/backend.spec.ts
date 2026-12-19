@@ -19,6 +19,113 @@ base('reports app health without requiring sign-in', async ({ request }) => {
   expect(await response.text()).toBe('Healthy')
 })
 
+base(
+  'rejects invalid registration email addresses',
+  async ({ request, relay }) => {
+    const invalidEmails = [
+      'not-an-email',
+      'relay@example',
+      'relay user@example.test',
+      'relay@@example.test',
+      `${'a'.repeat(242)}@example.test`,
+    ]
+    for (const email of invalidEmails) {
+      const response = await request.post('/api/register', {
+        data: { email, password },
+      })
+      expect(response.status()).toBe(400)
+      expect((await response.json()).errors.email).toEqual([
+        'Enter a valid email address.',
+      ])
+    }
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Users').get()?.count,
+    ).toBe(0)
+  },
+)
+
+base(
+  'rejects registrations missing any password requirement',
+  async ({ request, relay }) => {
+    const weakPasswords = [
+      'Short1!',
+      'lowercase123!',
+      'UPPERCASE123!',
+      'NoNumbersHere!',
+      'NoSpecial1234',
+    ]
+    for (const weakPassword of weakPasswords) {
+      const response = await request.post('/api/register', {
+        data: { email: newAccountEmail(), password: weakPassword },
+      })
+      expect(response.status()).toBe(400)
+      expect((await response.json()).errors.password).toEqual([
+        'Password does not meet the requirements.',
+      ])
+    }
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Users').get()?.count,
+    ).toBe(0)
+  },
+)
+
+base(
+  'validates credential limits and returns conflicts for duplicate emails',
+  async ({ request, relay }) => {
+    const email = newAccountEmail()
+    const maximumPassword = password.padEnd(256, 'a')
+    const registration = await request.post('/api/register', {
+      data: { email, password: maximumPassword },
+    })
+    expect(registration.status()).toBe(200)
+
+    const duplicate = await request.post('/api/register', {
+      data: { email: email.toUpperCase(), password },
+    })
+    expect(duplicate.status()).toBe(409)
+
+    const oversized = await request.post('/api/register', {
+      data: { email: newAccountEmail(), password: `${maximumPassword}a` },
+    })
+    expect(oversized.status()).toBe(400)
+    expect((await oversized.json()).errors.password).toEqual([
+      'Password must be 256 characters or fewer.',
+    ])
+
+    const concurrentEmail = newAccountEmail()
+    const registrations = await Promise.all(
+      Array.from({ length: 2 }, () =>
+        request.post('/api/register', {
+          data: { email: concurrentEmail, password },
+        }),
+      ),
+    )
+    expect(registrations.map((response) => response.status()).sort()).toEqual([
+      200, 409,
+    ])
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Users').get()?.count,
+    ).toBe(2)
+
+    for (const credentials of [
+      { email: '', password },
+      { email: `${'a'.repeat(242)}@example.test`, password },
+      { email, password: '' },
+      { email, password: `${maximumPassword}a` },
+    ]) {
+      const login = await request.post('/api/login', { data: credentials })
+      expect(login.status()).toBe(401)
+    }
+    expect(
+      (
+        await request.post('/api/login', {
+          data: { email, password: maximumPassword },
+        })
+      ).status(),
+    ).toBe(200)
+  },
+)
+
 async function registerAndSignIn(request: APIRequestContext) {
   const credentials = { email: newAccountEmail(), password }
   const registration = await request.post('/api/register', {

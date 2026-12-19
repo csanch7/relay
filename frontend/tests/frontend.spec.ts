@@ -24,6 +24,58 @@ async function openDestinationForm(page: Page, url: string, eventType: string) {
   return dialog
 }
 
+test('shows live password requirements and prevents invalid registrations', async ({
+  page,
+}) => {
+  await page.goto('/register')
+  await page.getByLabel('Email', { exact: true }).fill(newAccountEmail())
+  const passwordInput = page.getByLabel('Password', { exact: true })
+  const rules = page.locator('#password-requirements')
+  await expect(rules).toBeHidden()
+
+  await passwordInput.fill('Short1!')
+  await expect(rules).toBeVisible()
+  await expect(rules.locator('[data-valid="true"]')).toHaveCount(5)
+  await expect(passwordInput).toHaveAttribute('aria-invalid', 'true')
+  await page.getByLabel('Confirm password').fill('Short1!')
+  await expect(rules).toBeHidden()
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Password does not meet the requirements.',
+  )
+  await expect(passwordInput).toBeFocused()
+  await passwordInput.fill(password.padEnd(257, 'a'))
+  await expect(rules.getByText('At most 256 characters')).toHaveAttribute(
+    'data-valid',
+    'false',
+  )
+  await expect(passwordInput).toHaveAttribute('aria-invalid', 'true')
+  await passwordInput.fill('RelayTest12!')
+  await expect(rules.locator('[data-valid="true"]')).toHaveCount(6)
+  await expect(passwordInput).toHaveAttribute('aria-invalid', 'false')
+
+  await page.getByLabel('Confirm password').fill('RelayTest12!')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Your API key' }),
+  ).toBeVisible()
+})
+
+test('shows registration email validation from the backend', async ({
+  page,
+}) => {
+  await page.goto('/register')
+  const emailInput = page.getByLabel('Email', { exact: true })
+  await emailInput.fill('relay@example')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByLabel('Confirm password').fill(password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Enter a valid email address.',
+  )
+  await expect(emailInput).toBeFocused()
+})
+
 test('takes a signed-out user back to the requested page after sign-in', async ({
   page,
   request,

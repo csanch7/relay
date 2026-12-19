@@ -16,6 +16,12 @@ function LoginPage() {
     event.preventDefault()
     if (isSubmitting) return
     setError('')
+    if (email.length > 254 || password.length > 256) {
+      setError(
+        'Email must be 254 characters or fewer and password must be 256 characters or fewer.',
+      )
+      return
+    }
     setIsSubmitting(true)
 
     try {
