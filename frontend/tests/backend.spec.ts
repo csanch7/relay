@@ -151,6 +151,208 @@ async function addDestination(
   return (await response.json()) as CreateDestinationResponse
 }
 
+base(
+  'rejects events without matching active destinations and allows retry',
+  async ({ request, relay }) => {
+    const apiKey = await registerAndSignIn(request)
+    const eventKey = randomUUID()
+    const send = () => sendEvent(request, apiKey, eventType, eventKey)
+
+    const missing = await send()
+    expect(missing.status()).toBe(422)
+    expect(await missing.json()).toMatchObject({
+      status: 422,
+      title: 'No matching destinations',
+      detail: `No active destinations match event type '${eventType}'.`,
+    })
+
+    await addDestination(request, relay.sqs.webhookUrl, 'order.cancelled')
+    const disabled = await addDestination(request, relay.sqs.webhookUrl)
+    const archived = await addDestination(request, relay.sqs.webhookUrl)
+    expect(
+      (await request.post(`/api/destinations/${disabled.id}/toggle`)).status(),
+    ).toBe(200)
+    expect(
+      (await request.delete(`/api/destinations/${archived.id}`)).status(),
+    ).toBe(200)
+
+    expect((await send()).status()).toBe(422)
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Deliveries').get()?.count,
+    ).toBe(0)
+    expect(relay.sqs.published).toHaveLength(0)
+
+    relay.sqs.webhookStatuses.push(204)
+    expect(
+      (await request.post(`/api/destinations/${disabled.id}/toggle`)).status(),
+    ).toBe(200)
+    expect((await send()).status()).toBe(202)
+    await expect
+      .poll(() => relay.sqs.deleted.length, { timeout: 12_000 })
+      .toBe(1)
+
+    expect(
+      (await request.post(`/api/destinations/${disabled.id}/toggle`)).status(),
+    ).toBe(200)
+    expect((await send()).status()).toBe(202)
+    expect(
+      (
+        await sendEvent(request, apiKey, eventType, eventKey, {
+          orderId: 'different',
+        })
+      ).status(),
+    ).toBe(409)
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Deliveries').get()?.count,
+    ).toBe(1)
+    expect(relay.sqs.published).toHaveLength(1)
+  },
+)
+
+base(
+  'limits destination URL length and permits duplicate subscriptions',
+  async ({ request, relay }) => {
+    const apiKey = await registerAndSignIn(request)
+    const maximumUrl = relay.sqs.webhookUrl.padEnd(2048, 'a')
+    const oversized = await request.post('/api/destinations', {
+      data: { url: `${maximumUrl}a`, eventType },
+    })
+    expect(oversized.status()).toBe(400)
+    expect((await oversized.json()).errors.url).toEqual([
+      'The endpoint URL must be 2,048 characters or fewer.',
+    ])
+    await addDestination(request, maximumUrl)
+    await addDestination(request, maximumUrl)
+    const eventKey = await submitEvent(request, apiKey, eventType)
+    expect(
+      relay.db
+        .prepare(
+          'SELECT COUNT(*) AS count FROM Deliveries WHERE IdempotencyKey = ?',
+        )
+        .get(eventKey)?.count,
+    ).toBe(2)
+  },
+)
+
+base(
+  'validates idempotency keys and JSON event payload limits',
+  async ({ request, relay }) => {
+    const apiKey = await registerAndSignIn(request)
+    await addDestination(request, relay.sqs.webhookUrl)
+
+    for (const key of ['', 'with spaces', 'a'.repeat(129)]) {
+      const response = await sendEvent(request, apiKey, eventType, key)
+      expect(response.status()).toBe(400)
+    }
+    const noKey = await request.post('/api/events', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      data: { type: eventType, data: {} },
+    })
+    expect(noKey.status()).toBe(400)
+
+    for (const data of [null, [], 'text', 4]) {
+      const response = await request.post('/api/events', {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Idempotency-Key': randomUUID(),
+        },
+        data: { type: eventType, data },
+      })
+      expect(response.status()).toBe(400)
+      expect((await response.json()).errors.data).toEqual([
+        'Event data must be a JSON object.',
+      ])
+    }
+
+    const maxValueLength = 64 * 1024 - JSON.stringify({ orderId: '' }).length
+    for (const orderId of [
+      'a'.repeat(maxValueLength + 1),
+      'é'.repeat(12_000),
+      'a'.repeat(256 * 1024),
+    ]) {
+      const response = await sendEvent(
+        request,
+        apiKey,
+        eventType,
+        randomUUID(),
+        { orderId },
+      )
+      expect(response.status()).toBe(413)
+    }
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Deliveries').get()?.count,
+    ).toBe(0)
+
+    const key = 'a'.repeat(128)
+    const valid = await sendEvent(request, apiKey, eventType, key, {
+      orderId: 'a'.repeat(maxValueLength),
+    })
+    expect(valid.status()).toBe(202)
+    expect(
+      relay.db
+        .prepare(
+          'SELECT COUNT(*) AS count FROM Deliveries WHERE IdempotencyKey = ?',
+        )
+        .get(key)?.count,
+    ).toBe(1)
+  },
+)
+
+base(
+  'applies the same event type rules to destinations and events',
+  async ({ request, relay }) => {
+    const apiKey = await registerAndSignIn(request)
+    const invalidTypes = [
+      '',
+      'order',
+      'Order.Created',
+      'order..created',
+      'order.',
+      '.order',
+      'order.created ',
+      'order.created!',
+      `order.${'a'.repeat(123)}`,
+    ]
+    const validationMessage =
+      'Use at least two dot-separated segments, with lowercase letters, numbers, underscores or hyphens, up to 128 characters.'
+
+    for (const type of invalidTypes) {
+      const destination = await request.post('/api/destinations', {
+        data: { url: relay.sqs.webhookUrl, eventType: type },
+      })
+      expect(destination.status()).toBe(400)
+      expect((await destination.json()).errors.eventType).toEqual([
+        validationMessage,
+      ])
+
+      const event = await sendEvent(request, apiKey, type, randomUUID())
+      expect(event.status()).toBe(400)
+      expect((await event.json()).errors.type).toEqual([validationMessage])
+    }
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Destinations').get()
+        ?.count,
+    ).toBe(0)
+    expect(
+      relay.db.prepare('SELECT COUNT(*) AS count FROM Deliveries').get()?.count,
+    ).toBe(0)
+
+    for (const type of [
+      'order.created',
+      'user.password_reset.v2-0',
+      `order.${'a'.repeat(122)}`,
+    ]) {
+      await addDestination(request, relay.sqs.webhookUrl, type)
+      const eventKey = await submitEvent(request, apiKey, type)
+      expect(
+        relay.db
+          .prepare('SELECT EventType FROM Deliveries WHERE IdempotencyKey = ?')
+          .get(eventKey)?.EventType,
+      ).toBe(type)
+    }
+  },
+)
+
 const test = base.extend<{
   subscription: { apiKey: string; destination: CreateDestinationResponse }
 }>({

@@ -26,6 +26,13 @@ namespace Relay.Controllers.CreateDestination
                     return Unauthorized();
                 }
 
+                var eventTypeError = EventTypeValidator.Validate(request.EventType);
+                if (eventTypeError is not null)
+                {
+                    ModelState.AddModelError("eventType", eventTypeError);
+                    return ValidationProblem(ModelState);
+                }
+
                 var validationError = await destinationUrlValidator.Validate(request.Url, cancellationToken);
                 if (validationError is not null)
                 {

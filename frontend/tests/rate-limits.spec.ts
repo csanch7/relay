@@ -126,7 +126,7 @@ test('event quota follows the verified account through API key rotation and repl
     Array.from({ length: 15 }, () => send(apiKey)),
   )
   expect(batch.map((response) => response.status())).toEqual(
-    Array(15).fill(202),
+    Array(15).fill(422),
   )
 
   const rotation = await request.post('/api/user/api-key')
@@ -137,13 +137,13 @@ test('event quota follows the verified account through API key rotation and repl
     Array.from({ length: 15 }, () => send(replacement)),
   )
   expect(
-    afterRotation.every((response) => [202, 429].includes(response.status())),
+    afterRotation.every((response) => [422, 429].includes(response.status())),
   ).toBe(true)
   const limited = afterRotation.find((response) => response.status() === 429)
   expect(limited).toBeDefined()
   expectLimited(limited!)
 
   const otherKey = await register(request)
-  expect((await send(otherKey)).status()).toBe(202)
-  await expect.poll(async () => (await send(replacement)).status()).toBe(202)
+  expect((await send(otherKey)).status()).toBe(422)
+  await expect.poll(async () => (await send(replacement)).status()).toBe(422)
 })

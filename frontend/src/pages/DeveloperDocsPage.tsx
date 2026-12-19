@@ -50,15 +50,32 @@ export default function DeveloperDocsPage() {
             <p>
               Send <code>type</code> and <code>data</code> to{' '}
               <code>POST /api/events</code>. Relay creates one delivery per
-              active destination with that exact event type. If nothing matches,
-              Relay returns <code>202 Accepted</code> and creates no deliveries.
+              active destination with that exact event type. If no destinations
+              match a new event, Relay returns{' '}
+              <code>422 Unprocessable Content</code>. Configure an active
+              destination for that type and retry with the same key.
+            </p>
+            <p>
+              Event types must contain at least two nonempty dot-separated
+              segments, use lowercase letters, numbers, underscores or hyphens,
+              and be at most 128 characters. For example,{' '}
+              <code>user.password_reset</code> is valid. Invalid event types
+              return <code>400 Bad Request</code>.
+            </p>
+            <p>
+              The <code>data</code> field must be a JSON object. Both the
+              submitted and serialized payload must fit within 64 KiB, and the
+              entire request body must fit within 256 KiB. Larger requests
+              return <code>413 Content Too Large</code>. Destination URLs can be
+              up to 2,048 characters long.
             </p>
             <CodeExample
               title="cURL sender"
               code={curlExample(window.location.origin)}
             />
             <p>
-              Keep the same <code>Idempotency-Key</code> when retrying a
+              Provide one <code>Idempotency-Key</code> with 1–128 characters and
+              no spaces or control characters. Keep the same key when retrying a
               submission. When the key already has deliveries, a matching
               submission reuses them. Changing the type or payload with that key
               returns <code>409 Conflict</code>. Use a fresh event ID and key to

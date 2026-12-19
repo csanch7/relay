@@ -167,11 +167,27 @@ test('shows endpoint validation and keeps destination changes after a reload', a
   const url = relay.sqs.webhookUrl
   const eventType = 'invoice.paid'
   const dialog = await openDestinationForm(page, `${url}#invalid`, eventType)
+  await expect(dialog.locator('#event-type-help')).toContainText(
+    'Lowercase letters, numbers, underscores and hyphens only, up to 128 characters.',
+  )
   await dialog.getByRole('button', { name: 'Add destination' }).click()
   await expect(dialog.getByRole('alert')).toHaveText(
     'Remove credentials or the fragment from the endpoint URL.',
   )
+  await dialog.getByLabel('Endpoint URL').fill(url.padEnd(2049, 'a'))
+  await dialog.getByRole('button', { name: 'Add destination' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'The endpoint URL must be 2,048 characters or fewer.',
+  )
   await dialog.getByLabel('Endpoint URL').fill(url)
+  const eventTypeInput = dialog.getByLabel('Event type', { exact: true })
+  await eventTypeInput.fill('Invoice..paid')
+  await dialog.getByRole('button', { name: 'Add destination' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Enter a valid event type.',
+  )
+  await expect(eventTypeInput).toBeFocused()
+  await eventTypeInput.fill(eventType)
   await dialog.getByRole('button', { name: 'Add destination' }).click()
   await expect(
     dialog.getByRole('heading', { name: 'Destination added' }),
@@ -234,13 +250,13 @@ test('rotates an API key in settings and revokes the old key', async ({
   const eventKey = randomUUID()
   const revoked = await sendEvent(request, original, 'order.created', eventKey)
   expect(revoked.status()).toBe(401)
-  const accepted = await sendEvent(
+  const authorized = await sendEvent(
     request,
     replacement,
     'order.created',
     eventKey,
   )
-  expect(accepted.status()).toBe(202)
+  expect(authorized.status()).toBe(422)
 
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login$/)

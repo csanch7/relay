@@ -25,6 +25,11 @@ namespace Relay.Controllers.CreateDestination
 
         public async Task<string?> Validate(string destinationUrl, CancellationToken cancellationToken)
         {
+            if (destinationUrl is { Length: > 2048 })
+            {
+                return "The endpoint URL must be 2,048 characters or fewer.";
+            }
+
             Uri.TryCreate(destinationUrl, UriKind.Absolute, out var uri);
             var error = ValidateUrl(uri);
             if (error is not null || AllowLocal)

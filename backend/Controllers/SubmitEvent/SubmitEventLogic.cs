@@ -10,7 +10,8 @@ namespace Relay.Controllers.SubmitEvent
     public enum SubmitEventResult
     {
         Accepted,
-        IdempotencyConflict
+        IdempotencyConflict,
+        NoMatchingDestinations
     }
 
     public class SubmitEventLogic(RelayDbContext db, SecretGenerator secretGenerator, WebhookPublishSignal publishSignal)
@@ -52,6 +53,11 @@ namespace Relay.Controllers.SubmitEvent
                 .Select(destination => destination.Id)
                 .ToArrayAsync(cancellationToken);
 
+            if (destinationIds.Length == 0)
+            {
+                return SubmitEventResult.NoMatchingDestinations;
+            }
+
             var createdAt = DateTime.Now;
             db.Deliveries.AddRange(destinationIds.Select(destinationId => new WebhookDelivery
             {
@@ -70,10 +76,7 @@ namespace Relay.Controllers.SubmitEvent
 
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            if (destinationIds.Length > 0)
-            {
-                publishSignal.RequestDrain();
-            }
+            publishSignal.RequestDrain();
 
             return SubmitEventResult.Accepted;
         }

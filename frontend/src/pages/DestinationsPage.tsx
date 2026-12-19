@@ -107,15 +107,27 @@ function DestinationsPage() {
 
     setFormError('')
     const destinationUrl = url.trim()
-    const trimmedEventType = eventType.trim()
 
     if (!destinationUrl) {
       setFormError('Enter an endpoint URL.')
       urlInput.current?.focus()
       return
     }
-    if (!trimmedEventType) {
+    if (destinationUrl.length > 2048) {
+      setFormError('The endpoint URL must be 2,048 characters or fewer.')
+      urlInput.current?.focus()
+      return
+    }
+    if (!eventType.trim()) {
       setFormError('Enter an event type.')
+      eventTypeInput.current?.focus()
+      return
+    }
+    if (
+      eventType.length > 128 ||
+      !/^[a-z0-9_-]+(?:\.[a-z0-9_-]+)+$/.test(eventType)
+    ) {
+      setFormError('Enter a valid event type.')
       eventTypeInput.current?.focus()
       return
     }
@@ -124,7 +136,7 @@ function DestinationsPage() {
     try {
       const destination = await createDestination({
         url: destinationUrl,
-        eventType: trimmedEventType,
+        eventType,
       })
       const { signingSecret, ...savedDestination } = destination
       setDestinations((current) => [...current, savedDestination])
@@ -132,11 +144,19 @@ function DestinationsPage() {
       setUrl('')
       setEventType('')
     } catch (error) {
-      const urlError = isAxiosError<{ errors?: { url?: string[] } }>(error)
-        ? error.response?.data?.errors?.url?.[0]
+      const validationErrors = isAxiosError<{
+        errors?: { url?: string[]; eventType?: string[] }
+      }>(error)
+        ? error.response?.data?.errors
         : undefined
-      setFormError(urlError ?? 'Unable to add the destination. Try again.')
-      if (urlError) urlInput.current?.focus()
+      if (validationErrors?.eventType?.[0]) {
+        setFormError(validationErrors.eventType[0])
+        eventTypeInput.current?.focus()
+      } else {
+        const urlError = validationErrors?.url?.[0]
+        setFormError(urlError ?? 'Unable to add the destination. Try again.')
+        if (urlError) urlInput.current?.focus()
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -216,32 +236,42 @@ function DestinationsPage() {
           </div>
         ) : (
           <form className="form-stack" onSubmit={handleSubmission}>
-            <label className="field" htmlFor="urlInput">
-              Endpoint URL
+            <div className="field">
+              <label htmlFor="urlInput">Endpoint URL</label>
               <input
                 ref={urlInput}
                 id="urlInput"
                 type="url"
                 value={url}
                 placeholder="https://example.com/webhook"
+                aria-describedby="endpoint-url-help"
                 required
                 onChange={(event) => setUrl(event.target.value)}
               />
-            </label>
-            <label className="field" htmlFor="eventTypeInput">
-              Event type
+              <small className="field-help" id="endpoint-url-help">
+                Up to 2,048 characters.
+              </small>
+            </div>
+            <div className="field">
+              <label htmlFor="eventTypeInput">Event type</label>
               <input
                 ref={eventTypeInput}
                 id="eventTypeInput"
                 type="text"
                 value={eventType}
                 placeholder="order.created"
+                aria-describedby="event-type-help"
                 autoCapitalize="none"
                 spellCheck={false}
                 required
                 onChange={(event) => setEventType(event.target.value)}
               />
-            </label>
+              <small className="field-help" id="event-type-help">
+                Use two or more dot-separated segments, like order.created.
+                Lowercase letters, numbers, underscores and hyphens only, up to
+                128 characters.
+              </small>
+            </div>
             {formError && (
               <p className="form-error" role="alert">
                 {formError}

@@ -58,6 +58,10 @@ Relay limits registration and login attempts by IP, applies an account cooldown 
 
 Relay delivers to public HTTPS endpoints. It checks resolved addresses when opening each outbound connection and records redirect responses as failed attempts. Development can explicitly allow local destinations with `Webhooks__AllowLocalDestinations=true`.
 
+Event types must contain at least two dot-separated, nonempty segments, with lowercase letters, numbers, underscores or hyphens, and be at most 128 characters. The same format is required when adding a destination and submitting an event.
+
+Destination URLs can be up to 2,048 characters. Event data must be a JSON object of at most 64 KiB in submitted and serialized form, within a 256 KiB request body. An `Idempotency-Key` must be 1–128 characters with no whitespace or control characters.
+
 1. Register in Relay and save the API key shown after registration.
 2. In **Destinations**, add a publicly reachable HTTPS webhook URL you control and set its event type to `order.created`.
 3. Set `RELAY_API_KEY` in your shell to your API key, then send the event.
@@ -71,5 +75,7 @@ curl -i --request POST 'http://localhost:8081/api/events' \
 ```
 
 `202 Accepted` means Relay accepted the event for processing. Check **Deliveries** for the webhook result. Reuse the same idempotency key if you retry the same event, and use a new key for a new event.
+
+If no active destination matches a new event's type, Relay returns `422 Unprocessable Content`. Configure a matching destination and retry with the same idempotency key.
 
 Stop the local stack with `docker compose down`. The Docker volumes retain the local data.
