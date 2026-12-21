@@ -33,48 +33,80 @@ function SettingsPage() {
       <header className="page-heading">
         <h1>Settings</h1>
       </header>
-      <section
-        className="panel workspace-panel"
-        aria-labelledby="api-key-heading"
-      >
-        <header className="workspace-panel-heading">
-          <div className="settings-panel-description">
-            <h2 id="api-key-heading">API key</h2>
-            <p id="rotate-api-key-help">
-              Rotating immediately revokes your current key. Update any
-              integrations that use it.
-            </p>
-          </div>
-          <button
-            className="button button-danger"
-            type="button"
-            aria-describedby="rotate-api-key-help"
-            disabled={isRotating}
-            aria-haspopup="dialog"
-            onClick={() => {
-              setError('')
-              setConfirmRotation(true)
-            }}
-          >
-            {isRotating ? 'Rotating…' : 'Rotate API key'}
-          </button>
-        </header>
-        {apiKey && (
-          <>
-            <p className="form-success" role="status">
-              API key rotated. Save the new key somewhere secure.
-            </p>
-            <div className="field" role="group" aria-labelledby="new-api-key">
-              <p id="new-api-key">New API key</p>
-              <CopyableValue key={apiKey} value={apiKey} label="API key">
-                <code className="destination-endpoint rotated-api-key">
-                  {apiKey}
-                </code>
-              </CopyableValue>
+      <div className="panel workspace-settings-list">
+        <section
+          className="workspace-settings-row"
+          aria-labelledby="api-key-heading"
+        >
+          <header className="workspace-panel-heading">
+            <div className="settings-panel-description">
+              <h2 id="api-key-heading">API key</h2>
+              <p id="rotate-api-key-help">
+                Rotating immediately revokes your current key. Update any
+                integrations that use it.
+              </p>
             </div>
-          </>
-        )}
-      </section>
+            <button
+              className="button button-danger"
+              type="button"
+              aria-describedby="rotate-api-key-help"
+              disabled={isRotating}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setError('')
+                setConfirmRotation(true)
+              }}
+            >
+              {isRotating ? 'Rotating…' : 'Rotate API key'}
+            </button>
+          </header>
+          {apiKey && (
+            <>
+              <p className="form-success" role="status">
+                API key rotated. Save the new key somewhere secure.
+              </p>
+              <div className="field" role="group" aria-labelledby="new-api-key">
+                <p id="new-api-key">New API key</p>
+                <CopyableValue key={apiKey} value={apiKey} label="API key">
+                  <code className="destination-endpoint rotated-api-key">
+                    {apiKey}
+                  </code>
+                </CopyableValue>
+              </div>
+            </>
+          )}
+        </section>
+
+        <section
+          className="workspace-settings-row"
+          aria-labelledby="signed-destinations-heading"
+        >
+          <header className="workspace-panel-heading">
+            <div className="settings-panel-description">
+              <h2 id="signed-destinations-heading">Signed destinations</h2>
+              <p>Review the signing information for your webhook endpoints.</p>
+            </div>
+            <Link className="button button-secondary" to="/signed-destinations">
+              View endpoints
+            </Link>
+          </header>
+        </section>
+
+        <section
+          className="workspace-settings-row"
+          aria-labelledby="docs-heading"
+        >
+          <header className="workspace-panel-heading">
+            <div className="settings-panel-description">
+              <h2 id="docs-heading">Developer docs</h2>
+              <p>Code examples and webhook verification.</p>
+            </div>
+            <Link className="button button-secondary" to="/docs">
+              Open docs
+            </Link>
+          </header>
+        </section>
+      </div>
 
       <ConfirmationDialog
         open={confirmRotation}
@@ -92,33 +124,6 @@ function SettingsPage() {
         </p>
         <p>Save the replacement key somewhere secure when it appears.</p>
       </ConfirmationDialog>
-
-      <section
-        className="panel workspace-panel"
-        aria-labelledby="signed-destinations-heading"
-      >
-        <header className="workspace-panel-heading">
-          <div className="settings-panel-description">
-            <h2 id="signed-destinations-heading">Signed destinations</h2>
-            <p>Review the signing information for your webhook endpoints.</p>
-          </div>
-          <Link className="button button-secondary" to="/signed-destinations">
-            View endpoints
-          </Link>
-        </header>
-      </section>
-
-      <section className="panel workspace-panel" aria-labelledby="docs-heading">
-        <header className="workspace-panel-heading">
-          <div className="settings-panel-description">
-            <h2 id="docs-heading">Developer docs</h2>
-            <p>Code examples and webhook verification.</p>
-          </div>
-          <Link className="button button-secondary" to="/docs">
-            Open docs
-          </Link>
-        </header>
-      </section>
     </main>
   )
 }

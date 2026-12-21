@@ -27,58 +27,66 @@ export default function DeliveriesPage() {
           </h1>
         </div>
       </header>
-      <div
-        className="delivery-filters"
-        role="search"
-        aria-label="Delivery filters"
-      >
-        <SearchField
-          id="deliverySearch"
-          label="Search deliveries"
-          value={searchText}
-          placeholder="Event type, URL or idempotency key"
-          onChange={setSearchText}
-        />
-        <div className="field">
-          <label htmlFor="sltStatus">Status</label>
-          <div className="filter-control">
-            <select
-              id="sltStatus"
-              value={status ?? ''}
-              onChange={(event) => {
-                const value = event.target.value
-                setStatus(
-                  Object.values(DeliveryStatusCode).find(
-                    (code) => String(code) === value,
-                  ),
-                )
-              }}
-            >
-              <option value="">All statuses</option>
-              <option value={DeliveryStatusCode.InProgress}>In Progress</option>
-              <option value={DeliveryStatusCode.Delivered}>Delivered</option>
-              <option value={DeliveryStatusCode.Failed}>Failed</option>
-            </select>
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="m4 6 4 4 4-4" />
-            </svg>
+      <section className="panel workspace-list-panel">
+        <div className="workspace-list-toolbar">
+          <div
+            className="delivery-filters"
+            role="search"
+            aria-label="Delivery filters"
+          >
+            <SearchField
+              id="deliverySearch"
+              label="Search deliveries"
+              value={searchText}
+              placeholder="Event, URL or idempotency key"
+              onChange={setSearchText}
+            />
+            <div className="field">
+              <label htmlFor="sltStatus">Status</label>
+              <div className="filter-control">
+                <select
+                  id="sltStatus"
+                  value={status ?? ''}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setStatus(
+                      Object.values(DeliveryStatusCode).find(
+                        (code) => String(code) === value,
+                      ),
+                    )
+                  }}
+                >
+                  <option value="">All statuses</option>
+                  <option value={DeliveryStatusCode.InProgress}>
+                    In Progress
+                  </option>
+                  <option value={DeliveryStatusCode.Delivered}>
+                    Delivered
+                  </option>
+                  <option value={DeliveryStatusCode.Failed}>Failed</option>
+                </select>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="m4 6 4 4 4-4" />
+                </svg>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
-      <DeliveryHistory
-        key={`${status ?? 'all'}:${debouncedSearchText}`}
-        searchText={debouncedSearchText}
-        status={status}
-        onRetry={() => heading.current?.focus()}
-      />
+        <DeliveryHistory
+          key={`${status ?? 'all'}:${debouncedSearchText}`}
+          searchText={debouncedSearchText}
+          status={status}
+          onRetry={() => heading.current?.focus()}
+        />
+      </section>
     </main>
   )
 }
@@ -147,7 +155,7 @@ function DeliveryHistory({
   }
 
   return (
-    <section className="panel workspace-panel delivery-panel event-history">
+    <div className="event-history">
       {history === 'loading' && (
         <p
           className="content-state content-state-loading delivery-notice"
@@ -276,6 +284,6 @@ function DeliveryHistory({
           onNext={() => next && handleNext(next)}
         />
       )}
-    </section>
+    </div>
   )
 }

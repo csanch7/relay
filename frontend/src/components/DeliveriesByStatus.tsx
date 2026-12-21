@@ -129,7 +129,10 @@ export default function DeliveriesByStatus({
                   <Link to={deliveryPath(delivery.id)}>
                     {delivery.eventType}
                   </Link>
-                  <span className="history-destination">
+                  <span
+                    className="history-destination"
+                    title={delivery.destinationUrl}
+                  >
                     {delivery.destinationUrl}
                   </span>
                   <p className="status-event-meta">

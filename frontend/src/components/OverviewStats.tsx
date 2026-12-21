@@ -52,15 +52,37 @@ export default function OverviewStats({ stats, onRetry }: OverviewStatsProps) {
         <dl className="overview-metrics">
           <div>
             <dt>Delivery success rate</dt>
-            <dd>{stats.successRatePercentage ?? 'No data'}</dd>
+            <dd
+              className={
+                stats.successRatePercentage === null
+                  ? 'metric-unavailable'
+                  : undefined
+              }
+            >
+              {stats.successRatePercentage ?? 'No data'}
+            </dd>
           </div>
           <div>
             <dt>Average latency</dt>
-            <dd>{formatLatency(stats.averageLatencyMs)}</dd>
+            <dd
+              className={
+                stats.averageLatencyMs === null
+                  ? 'metric-unavailable'
+                  : undefined
+              }
+            >
+              {formatLatency(stats.averageLatencyMs)}
+            </dd>
           </div>
           <div>
             <dt>P95 latency</dt>
-            <dd>{formatLatency(stats.p95LatencyMs)}</dd>
+            <dd
+              className={
+                stats.p95LatencyMs === null ? 'metric-unavailable' : undefined
+              }
+            >
+              {formatLatency(stats.p95LatencyMs)}
+            </dd>
           </div>
         </dl>
       )}

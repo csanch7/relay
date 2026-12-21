@@ -86,3 +86,6 @@ Thumbs.db
 *.vscode
 
 *.playwright-cli
+*.md
+
+.impeccable

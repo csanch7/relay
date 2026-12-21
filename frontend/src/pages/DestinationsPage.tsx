@@ -5,6 +5,7 @@ import CopyableValue from '../components/CopyableValue'
 import ConfirmationDialog from '../components/ConfirmationDialog'
 import ListPagination from '../components/ListPagination'
 import SearchField from '../components/SearchField'
+import WorkspaceIcon from '../components/WorkspaceIcon'
 import {
   createDestination,
   archiveDestination,
@@ -232,22 +233,10 @@ function DestinationsPage() {
           aria-haspopup="dialog"
           onClick={openCreateDialog}
         >
+          <WorkspaceIcon name="add" />
           Add destination
         </button>
       </header>
-      <div
-        className="destination-search"
-        role="search"
-        aria-label="Destination filters"
-      >
-        <SearchField
-          id="searchTextInput"
-          label="Search destinations"
-          value={searchText}
-          placeholder="Event type or endpoint URL"
-          onChange={setSearchText}
-        />
-      </div>
       <dialog
         className="panel destination-dialog"
         ref={createDialog}
@@ -370,7 +359,22 @@ function DestinationsPage() {
         </p>
       </ConfirmationDialog>
 
-      <section className="panel workspace-panel destination-saved">
+      <section className="panel workspace-list-panel destination-saved">
+        <div className="workspace-list-toolbar">
+          <div
+            className="destination-search"
+            role="search"
+            aria-label="Destination filters"
+          >
+            <SearchField
+              id="searchTextInput"
+              label="Search destinations"
+              value={searchText}
+              placeholder="Event type or endpoint URL"
+              onChange={setSearchText}
+            />
+          </div>
+        </div>
         {listState === 'loading' && (
           <p className="content-state content-state-loading" role="status">
             Loading destinations…

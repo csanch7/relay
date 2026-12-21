@@ -19,6 +19,10 @@ export default function ListPagination({
   onNext,
   compact = false,
 }: ListPaginationProps) {
+  if (compact && page === 1 && !loading && !canGoPrevious && !canGoNext) {
+    return null
+  }
+
   return (
     <nav
       className={
@@ -27,10 +31,7 @@ export default function ListPagination({
       aria-label={label}
       aria-busy={loading}
     >
-      <span
-        className={compact ? 'visually-hidden' : 'list-pagination-page'}
-        role="status"
-      >
+      <span className="list-pagination-page" role="status">
         {loading ? 'Loading page…' : `Page ${page}`}
       </span>
       <div className="list-pagination-actions">

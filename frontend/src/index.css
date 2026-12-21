@@ -48,6 +48,30 @@
   }
 }
 
+.workspace-layout {
+  --workspace-chrome: #eeeff1;
+  --workspace-hover: #e2e4e7;
+  --canvas: #f5f6f7;
+  --surface: #ffffff;
+  --ink: #24262a;
+  --muted: #5c6168;
+  --border: #dcdfe3;
+  --field-border: #83888f;
+}
+
+@media (prefers-color-scheme: dark) {
+  .workspace-layout {
+    --workspace-chrome: #17191c;
+    --workspace-hover: #303339;
+    --canvas: #1c1e22;
+    --surface: #24262a;
+    --ink: #f0f1f2;
+    --muted: #b0b4ba;
+    --border: #3b3e44;
+    --field-border: #858a92;
+  }
+}
+
 * {
   box-sizing: border-box;
 }
