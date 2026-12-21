@@ -44,6 +44,10 @@ export interface CreateDestinationRequest {
 }
 
 export interface GetDeliveryResponse {
+  id: string
+  destinationUrl: string
+  idempotencyKey: string
+  createdAt: string
   status: DeliveryStatusCode
   canReplay: boolean
   failureReason: string | null
@@ -81,7 +85,7 @@ export interface DeliverySummary extends DeliveryListItem {
   deliveredAt: string | null
 }
 
-export interface DeliveryHistoryItem extends DeliveryListItem {
+export interface DeliveryHistoryItem extends DeliverySummary {
   idempotencyKey: string
 }
 
@@ -276,26 +280,32 @@ export function parseGetDestinationResponse(
 
 export function parseDeliveryHistory(value: unknown): DeliveryHistoryItem[] {
   return readDeliveryList(value).map((delivery) => ({
-    ...readDeliveryListItem(delivery),
+    ...readDeliverySummary(delivery),
     idempotencyKey: readString(delivery, 'idempotencyKey'),
   }))
 }
 
+function readDeliverySummary(delivery: ApiObject): DeliverySummary {
+  const summary = readDeliveryListItem(delivery)
+  return {
+    ...summary,
+    deliveredAt: readNullable(delivery, 'deliveredAt', readString),
+    canReplay: readCanReplay(delivery, summary.status),
+  }
+}
+
 export function parseDeliverySummaries(value: unknown): DeliverySummary[] {
-  return readDeliveryList(value).map((delivery) => {
-    const summary = readDeliveryListItem(delivery)
-    return {
-      ...summary,
-      deliveredAt: readNullable(delivery, 'deliveredAt', readString),
-      canReplay: readCanReplay(delivery, summary.status),
-    }
-  })
+  return readDeliveryList(value).map(readDeliverySummary)
 }
 
 export function parseDeliveryDetails(value: unknown): GetDeliveryResponse {
   const delivery = readObject(value, 'delivery details')
   const status = readDeliveryStatus(delivery)
   return {
+    id: readString(delivery, 'id'),
+    destinationUrl: readString(delivery, 'destinationUrl'),
+    idempotencyKey: readString(delivery, 'idempotencyKey'),
+    createdAt: readString(delivery, 'createdAt'),
     status,
     canReplay: readCanReplay(delivery, status),
     failureReason:

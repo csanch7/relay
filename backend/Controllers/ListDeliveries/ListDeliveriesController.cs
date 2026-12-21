@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,8 +14,12 @@ namespace Relay.Controllers.ListDeliveries
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(ListDeliveriesResponseDTO))]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<ListDeliveriesResponseDTO>> ListDeliveries(
-            [FromQuery] string dateCursor,
-            [FromQuery] Guid? cursorId
+            [FromQuery] DateTime? dateCursor,
+            [FromQuery] Guid? cursorId,
+            [FromQuery] string? searchText,
+            [FromQuery] string? status,
+            CancellationToken cancellationToken,
+            [FromQuery, Range(1, 100)] int pageSize = 16
         )
         {
             try
@@ -25,12 +30,9 @@ namespace Relay.Controllers.ListDeliveries
                     return Unauthorized();
                 }
 
-                if (!DateTime.TryParse(dateCursor, out DateTime cursor))
-                {
-                    return BadRequest();
-                }
+                if (cursorId.HasValue && !dateCursor.HasValue) return BadRequest();
 
-                return Ok(await listDeliveriesLogic.ListDeliveriesAsync(userId, cursor, cursorId));
+                return Ok(await listDeliveriesLogic.ListDeliveriesAsync(userId, status, dateCursor, cursorId, searchText, pageSize, cancellationToken));
             }
             catch (Exception)
             {

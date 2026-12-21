@@ -7,11 +7,21 @@ namespace Relay.Controllers.GetDestinationList
     {
         public virtual async Task<GetDestinationListResponseDTO[]> GetDestinationList(
             Guid userId,
-            Guid? cursorId = null)
+            Guid? cursorId = null,
+            string? searchText = null
+        )
         {
             var query = db.Destinations
                 .AsNoTracking()
                 .Where(destination => destination.UserId == userId && destination.ArchivedAtUtc == null);
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                var searchPattern = $"%{searchText.Trim().ToLowerInvariant()}%";
+                query = query.Where(destination =>
+                    EF.Functions.Like(destination.Url.ToLower(), searchPattern) ||
+                    EF.Functions.Like(destination.EventType.ToLower(), searchPattern));
+            }
 
             if (cursorId is Guid id)
             {

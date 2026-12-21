@@ -15,7 +15,8 @@ namespace Relay.Controllers.GetDestinationList
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(GetDestinationListResponseDTO))]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<GetDestinationListResponseDTO[]>> GetDestinationList(
-            [FromQuery] Guid? cursorId)
+            [FromQuery] Guid? cursorId,
+            [FromQuery] string? searchText)
         {
             try
             {
@@ -24,7 +25,7 @@ namespace Relay.Controllers.GetDestinationList
                     return Unauthorized();
                 }
 
-                return Ok(await getDestinationListLogic.GetDestinationList(userId, cursorId));
+                return Ok(await getDestinationListLogic.GetDestinationList(userId, cursorId, searchText));
             }
             catch (Exception)
             {

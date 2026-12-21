@@ -4,23 +4,30 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { CreateDestinationResponse, Destination } from '../api/contracts'
 import CopyableValue from '../components/CopyableValue'
+import ConfirmationDialog from '../components/ConfirmationDialog'
 import ListPagination from '../components/ListPagination'
+import SearchField from '../components/SearchField'
 import {
   createDestination,
   archiveDestination,
   getDestinationList,
   toggleDestinationActivity,
 } from '../services/destinationService'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 
 function DestinationsPage() {
   const [destinations, setDestinations] = useState<Destination[]>([])
   const [created, setCreated] = useState<CreateDestinationResponse | null>(null)
   const [url, setUrl] = useState('')
+  const [searchText, setSearchText] = useState('')
+  const debouncedSearchText = useDebouncedValue(searchText.trim())
+  const [listSearchText, setListSearchText] = useState(debouncedSearchText)
   const [eventType, setEventType] = useState('')
   const [formError, setFormError] = useState('')
   const [activityErrorId, setActivityErrorId] = useState<string | null>(null)
   const [archiveError, setArchiveError] = useState('')
   const [archiveMessage, setArchiveMessage] = useState('')
+  const [archiveTarget, setArchiveTarget] = useState<Destination | null>(null)
   const [listState, setListState] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   )
@@ -37,9 +44,20 @@ function DestinationsPage() {
   const eventTypeInput = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
 
+  if (listSearchText !== debouncedSearchText) {
+    setListSearchText(debouncedSearchText)
+    setCursors([undefined])
+    setNext(undefined)
+    setListState('loading')
+  }
+
   useEffect(() => {
     const controller = new AbortController()
-    getDestinationList(cursors[cursors.length - 1], controller.signal)
+    getDestinationList(
+      cursors[cursors.length - 1],
+      listSearchText,
+      controller.signal,
+    )
       .then((response) => {
         if (controller.signal.aborted) return
         if (response.length === 0 && cursors.length > 1) {
@@ -55,7 +73,7 @@ function DestinationsPage() {
         if (!controller.signal.aborted) setListState('error')
       })
     return () => controller.abort()
-  }, [listRequest, cursors])
+  }, [listRequest, cursors, listSearchText])
 
   useEffect(() => {
     if (created) dialogHeading.current?.focus()
@@ -92,16 +110,10 @@ function DestinationsPage() {
     setCursors((previous) => previous.slice(0, -1))
   }
 
-  async function handleArchive(
-    destinationId: string,
-    button: HTMLButtonElement,
-  ) {
-    if (
-      archivingId !== null ||
-      updatingId === destinationId ||
-      listState === 'loading'
-    )
-      return
+  async function handleArchive() {
+    if (!archiveTarget) return
+    const destinationId = archiveTarget.id
+    if (archivingId !== null || updatingId === destinationId) return
 
     setArchiveError('')
     setArchiveMessage('')
@@ -109,11 +121,11 @@ function DestinationsPage() {
     try {
       await archiveDestination(destinationId)
 
-      if (document.activeElement === button) createButton.current?.focus()
       setDestinations((current) =>
         current.filter((destination) => destination.id !== destinationId),
       )
       setArchiveMessage('Destination archived.')
+      setArchiveTarget(null)
       reloadList()
     } catch {
       setArchiveError('Unable to archive the destination. Try again.')
@@ -225,6 +237,19 @@ function DestinationsPage() {
           Add destination
         </button>
       </header>
+      <div
+        className="destination-search"
+        role="search"
+        aria-label="Destination filters"
+      >
+        <SearchField
+          id="searchTextInput"
+          label="Search destinations"
+          value={searchText}
+          placeholder="Event type or endpoint URL"
+          onChange={setSearchText}
+        />
+      </div>
       <dialog
         className="panel destination-dialog"
         ref={createDialog}
@@ -322,6 +347,31 @@ function DestinationsPage() {
         )}
       </dialog>
 
+      <ConfirmationDialog
+        open={archiveTarget !== null}
+        title="Archive destination?"
+        confirmLabel="Archive destination"
+        pendingLabel="Archiving…"
+        pending={archivingId !== null}
+        error={archiveError}
+        onConfirm={handleArchive}
+        onDismiss={() => setArchiveTarget(null)}
+        onClosed={() => {
+          if (archiveMessage) createButton.current?.focus()
+        }}
+      >
+        {archiveTarget && (
+          <div className="confirmation-target">
+            <p>{archiveTarget.url}</p>
+            <code>{archiveTarget.eventType}</code>
+          </div>
+        )}
+        <p>
+          Relay will stop sending new deliveries to this endpoint. Pending
+          deliveries may be marked failed, including those waiting for a retry.
+        </p>
+      </ConfirmationDialog>
+
       <section className="panel workspace-panel destination-saved">
         {listState === 'loading' && (
           <p className="content-state content-state-loading" role="status">
@@ -340,17 +390,19 @@ function DestinationsPage() {
             </button>
           </div>
         )}
-        {archiveError && (
-          <p className="form-error" role="alert">
-            {archiveError}
-          </p>
-        )}
         <p className="form-success" role="status">
           {archiveMessage}
         </p>
-        {listState === 'ready' && destinations.length === 0 && (
-          <p className="content-state">No destinations yet.</p>
-        )}
+        {listState === 'ready' &&
+          destinations.length === 0 &&
+          (listSearchText ? (
+            <div className="content-state">
+              <p className="state-title">No matching destinations</p>
+              <p>Try a different event type or endpoint URL.</p>
+            </div>
+          ) : (
+            <p className="content-state">No destinations yet.</p>
+          ))}
         {destinations.length > 0 && (
           <div>
             <div className="destination-list-columns" aria-hidden="true">
@@ -395,6 +447,7 @@ function DestinationsPage() {
                   <button
                     className="button button-danger"
                     type="button"
+                    aria-haspopup="dialog"
                     aria-label={`Archive ${destination.url} for ${destination.eventType}`}
                     aria-disabled={
                       archivingId !== null ||
@@ -402,9 +455,17 @@ function DestinationsPage() {
                       listState === 'loading' ||
                       undefined
                     }
-                    onClick={(event) =>
-                      handleArchive(destination.id, event.currentTarget)
-                    }
+                    onClick={() => {
+                      if (
+                        archivingId !== null ||
+                        updatingId === destination.id ||
+                        listState === 'loading'
+                      )
+                        return
+                      setArchiveError('')
+                      setArchiveMessage('')
+                      setArchiveTarget(destination)
+                    }}
                   >
                     {archivingId === destination.id ? 'Archiving…' : 'Archive'}
                   </button>

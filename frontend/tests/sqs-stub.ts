@@ -81,7 +81,7 @@ export class SqsStub {
     for await (const chunk of request) chunks.push(chunk)
     const rawBody = Buffer.concat(chunks)
     const body: unknown = JSON.parse(rawBody.toString())
-    if (request.url === '/webhook') {
+    if (request.url?.split('?')[0] === '/webhook') {
       this.webhookRequests.push({ body, rawBody, headers: request.headers })
       const status = this.webhookStatuses.shift() ?? 500
       if (status >= 300 && status < 400 && this.webhookRedirect) {

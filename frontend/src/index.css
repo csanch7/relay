@@ -73,6 +73,7 @@ a {
 }
 button,
 input,
+select,
 textarea {
   font: inherit;
 }
@@ -87,7 +88,7 @@ textarea {
   color: var(--on-accent);
   background: var(--accent);
 }
-:where(a, button, input, textarea, h1, h2):focus-visible {
+:where(a, button, input, select, textarea, h1, h2):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }

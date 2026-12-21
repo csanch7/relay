@@ -11,6 +11,7 @@ export function useOverviewDeliveries(
   ) => Promise<DeliverySummary[]>,
   request: number,
   pageSize: number,
+  backgroundRequest: number,
 ) {
   const [pagination, setPagination] = useState({ request, cursors: firstPage })
   const cursors =
@@ -19,10 +20,11 @@ export function useOverviewDeliveries(
   const [result, setResult] = useState<{
     deliveries: DeliverySummary[] | null
     request: number
+    backgroundRequest: number
     error: boolean
     cursor?: DeliveryCursor
     next?: DeliveryCursor
-  }>({ deliveries: null, request: -1, error: false })
+  }>({ deliveries: null, request: -1, backgroundRequest: -1, error: false })
 
   useEffect(() => {
     const controller = new AbortController()
@@ -44,6 +46,7 @@ export function useOverviewDeliveries(
               ? { createdAt: last.createdAt, id: last.id }
               : undefined,
           request,
+          backgroundRequest,
           error: false,
         })
       })
@@ -53,14 +56,18 @@ export function useOverviewDeliveries(
             ...previous,
             cursor,
             request,
+            backgroundRequest,
             error: true,
           }))
         }
       })
     return () => controller.abort()
-  }, [load, request, cursor, cursors, pageSize])
+  }, [load, request, cursor, cursors, pageSize, backgroundRequest])
 
-  const loading = request !== result.request || cursor !== result.cursor
+  const loading =
+    request !== result.request ||
+    cursor !== result.cursor ||
+    backgroundRequest !== result.backgroundRequest
   const canGoNext = !loading && !result.error && !!result.next
   const canGoPrevious = !loading && cursors.length > 1
 

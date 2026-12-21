@@ -12,7 +12,7 @@ namespace Relay.Controllers.GetDelivery
                 .Where(evt => evt.UserId == userId && evt.Id == deliveryId)
                 .Join(db.Destinations.Where(destination => destination.UserId == userId),
                     evt => evt.DestinationId, destination => destination.Id,
-                    (evt, destination) => new { Delivery = evt, destination.ArchivedAtUtc })
+                    (evt, destination) => new { Delivery = evt, destination.Url, destination.ArchivedAtUtc })
                 .FirstOrDefaultAsync();
             
             if (result is null)
@@ -40,6 +40,10 @@ namespace Relay.Controllers.GetDelivery
 
             return new GetDeliveryResponseDTO
             {
+                Id = evt.Id,
+                DestinationUrl = result.Url,
+                IdempotencyKey = evt.IdempotencyKey,
+                CreatedAt = evt.CreatedAt,
                 Status = evt.Status,
                 CanReplay = evt.Status == DeliveryStatus.Failed && result.ArchivedAtUtc == null,
                 FailureReason = evt.FailureReason,

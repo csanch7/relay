@@ -1,4 +1,5 @@
 import { deliveryPath } from '../paths'
+import { DeliveryStatusCode } from '../api/contracts'
 import { Link } from 'react-router-dom'
 import { getRecentDeliveries } from '../services/deliveryService'
 import type { DeliveryReplay } from '../hooks/useDeliveryReplay'
@@ -8,12 +9,14 @@ import ListPagination from './ListPagination'
 
 interface RecentDeliveriesProps {
   request: number
+  backgroundRequest: number
   onRefresh: () => void
   replay: DeliveryReplay
 }
 
 export default function RecentDeliveries({
   request,
+  backgroundRequest,
   onRefresh,
   replay,
 }: RecentDeliveriesProps) {
@@ -26,7 +29,7 @@ export default function RecentDeliveries({
     canGoPrevious,
     nextPage,
     previousPage,
-  } = useOverviewDeliveries(getRecentDeliveries, request, 15)
+  } = useOverviewDeliveries(getRecentDeliveries, request, 15, backgroundRequest)
   const replayFeedback =
     replay.feedback?.section === 'today' ? replay.feedback : null
 
@@ -116,6 +119,7 @@ export default function RecentDeliveries({
           <tbody role="rowgroup">
             {deliveries.map((delivery) => {
               const wasQueued = replay.queuedDeliveryIds.includes(delivery.id)
+              const pending = replay.pendingDeliveryIds.includes(delivery.id)
               const sending = replay.replayingDeliveryId === delivery.id
               const canReplay = delivery.canReplay
 
@@ -131,7 +135,11 @@ export default function RecentDeliveries({
                   </td>
                   <td role="cell" className="delivery-state">
                     <DeliveryStatus
-                      status={delivery.status}
+                      status={
+                        pending
+                          ? DeliveryStatusCode.InProgress
+                          : delivery.status
+                      }
                       queued={wasQueued}
                     />
                   </td>
@@ -171,13 +179,13 @@ export default function RecentDeliveries({
                         aria-disabled={
                           replay.replayingDeliveryId !== null ||
                           loading ||
-                          wasQueued
+                          pending
                         }
                         onClick={() => {
                           if (
                             replay.replayingDeliveryId !== null ||
                             loading ||
-                            wasQueued
+                            pending
                           )
                             return
                           void replay.queueReplay(delivery, 'today')

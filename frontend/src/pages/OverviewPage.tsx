@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react'
-import type { OverviewStats as Stats } from '../api/contracts'
+import { useCallback, useEffect, useState } from 'react'
+import type {
+  GetDeliveryResponse,
+  OverviewStats as Stats,
+} from '../api/contracts'
 import DeliveriesByStatus from '../components/DeliveriesByStatus'
 import OverviewStats from '../components/OverviewStats'
 import RecentDeliveries from '../components/RecentDeliveries'
@@ -9,7 +12,14 @@ import { useDeliveryReplay } from '../hooks/useDeliveryReplay'
 function OverviewPage() {
   const [stats, setStats] = useState<Stats | 'loading' | 'error'>('loading')
   const [request, setRequest] = useState(0)
-  const replay = useDeliveryReplay()
+  const [backgroundRequest, setBackgroundRequest] = useState(0)
+  const onStatus = useCallback(
+    (_delivery: GetDeliveryResponse, changed: boolean) => {
+      if (changed) setBackgroundRequest((current) => current + 1)
+    },
+    [],
+  )
+  const replay = useDeliveryReplay(onStatus)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -22,7 +32,7 @@ function OverviewPage() {
       })
 
     return () => controller.abort()
-  }, [request])
+  }, [request, backgroundRequest])
 
   function refresh() {
     if (replay.replayingDeliveryId !== null) return
@@ -56,17 +66,24 @@ function OverviewPage() {
         <DeliveriesByStatus
           status="failed"
           request={request}
+          backgroundRequest={backgroundRequest}
           onRefresh={refresh}
           replay={replay}
         />
         <DeliveriesByStatus
           status="in-progress"
           request={request}
+          backgroundRequest={backgroundRequest}
           onRefresh={refresh}
           replay={replay}
         />
       </div>
-      <RecentDeliveries request={request} onRefresh={refresh} replay={replay} />
+      <RecentDeliveries
+        request={request}
+        backgroundRequest={backgroundRequest}
+        onRefresh={refresh}
+        replay={replay}
+      />
     </main>
   )
 }

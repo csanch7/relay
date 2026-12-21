@@ -16,6 +16,7 @@ const createdFormat = new Intl.DateTimeFormat(undefined, {
 interface DeliveriesByStatusProps {
   status: 'failed' | 'in-progress'
   request: number
+  backgroundRequest: number
   onRefresh: () => void
   replay: DeliveryReplay
 }
@@ -23,6 +24,7 @@ interface DeliveriesByStatusProps {
 export default function DeliveriesByStatus({
   status,
   request,
+  backgroundRequest,
   onRefresh,
   replay,
 }: DeliveriesByStatusProps) {
@@ -41,13 +43,14 @@ export default function DeliveriesByStatus({
     failed ? getFailedDeliveries : getInProgressDeliveries,
     request,
     5,
+    backgroundRequest,
   )
   const feedback =
     failed && replay.feedback?.section === 'failed' ? replay.feedback : null
 
   return (
     <section
-      className="panel workspace-panel status-events"
+      className={`panel workspace-panel status-events${failed ? ' status-events-failed' : ''}`}
       aria-labelledby={headingId}
     >
       <div className="workspace-panel-heading">
@@ -116,8 +119,9 @@ export default function DeliveriesByStatus({
           {deliveries.map((delivery) => {
             const date = new Date(delivery.createdAt)
             const queued = replay.queuedDeliveryIds.includes(delivery.id)
+            const pending = replay.pendingDeliveryIds.includes(delivery.id)
             const disabled =
-              loading || error || replay.replayingDeliveryId !== null || queued
+              loading || error || replay.replayingDeliveryId !== null || pending
 
             return (
               <li key={delivery.id}>
@@ -152,9 +156,11 @@ export default function DeliveriesByStatus({
                   >
                     {queued
                       ? 'Queued'
-                      : replay.replayingDeliveryId === delivery.id
-                        ? 'Queuing…'
-                        : 'Replay'}
+                      : pending
+                        ? 'In progress'
+                        : replay.replayingDeliveryId === delivery.id
+                          ? 'Queuing…'
+                          : 'Replay'}
                   </button>
                 )}
               </li>

@@ -156,6 +156,43 @@ async function addDestination(
 }
 
 base(
+  'searches destinations by URL and event type',
+  async ({ request, relay }) => {
+    await registerAndSignIn(request)
+    const order = await addDestination(request, relay.sqs.webhookUrl)
+    const invoice = await addDestination(
+      request,
+      `${relay.sqs.webhookUrl}?target=receipt`,
+      'invoice.paid',
+    )
+    const archived = await addDestination(
+      request,
+      relay.sqs.webhookUrl,
+      'invoice.paid',
+    )
+    expect(
+      (await request.delete(`/api/destinations/${archived.id}`)).status(),
+    ).toBe(200)
+
+    for (const [searchText, expectedIds] of [
+      ['  INVOICE  ', [invoice.id]],
+      ['RECEIPT', [invoice.id]],
+      ['missing', []],
+      ['  ', [order.id, invoice.id]],
+    ] as const) {
+      const response = await request.get('/api/destinations', {
+        params: { searchText },
+      })
+      expect(response.status()).toBe(200)
+      const destinations = (await response.json()) as { id: string }[]
+      expect(destinations.map(({ id }) => id).sort()).toEqual(
+        [...expectedIds].sort(),
+      )
+    }
+  },
+)
+
+base(
   'rejects events without matching active destinations and allows retry',
   async ({ request, relay }) => {
     const apiKey = await registerAndSignIn(request)
@@ -753,9 +790,7 @@ test('paginates deliveries with identical creation timestamps', async ({
   relay.sqs.webhookStatuses.push(...Array<number>(17).fill(400))
   await submitEvent(request, subscription.apiKey, eventType)
 
-  const first = await request.get('/api/deliveries', {
-    params: { dateCursor: new Date().toISOString() },
-  })
+  const first = await request.get('/api/deliveries')
   expect(first.status()).toBe(200)
   const deliveries = parseDeliveryHistory(await first.json())
   expect(deliveries).toHaveLength(16)
@@ -790,18 +825,46 @@ test('paginates deliveries with identical creation timestamps', async ({
   await expect
     .poll(() => relay.sqs.deleted.length, { timeout: 20_000 })
     .toBe(17)
-  const failed = await request.get('/api/deliveries/failed')
+  const failed = await request.get('/api/deliveries', {
+    params: { status: DeliveryStatusCode.Failed, pageSize: 6 },
+  })
   expect(failed.ok()).toBe(true)
-  const failedPage = parseDeliverySummaries(await failed.json())
+  const failedPage = parseDeliveryHistory(await failed.json())
   expect(failedPage.map((item) => item.id)).toEqual(
     deliveries.slice(0, 6).map((item) => item.id),
   )
+  expect(
+    failedPage.every((item) => item.canReplay && item.deliveredAt === null),
+  ).toBe(true)
   const failedCursor = failedPage[4]
-  const failedNext = await request.get('/api/deliveries/failed', {
-    params: { dateCursor: failedCursor.createdAt, cursorId: failedCursor.id },
+  const failedNext = await request.get('/api/deliveries', {
+    params: {
+      status: DeliveryStatusCode.Failed,
+      pageSize: 6,
+      dateCursor: failedCursor.createdAt,
+      cursorId: failedCursor.id,
+    },
   })
   expect(failedNext.ok()).toBe(true)
   expect(
     parseDeliverySummaries(await failedNext.json()).map((item) => item.id),
   ).toEqual(deliveries.slice(5, 11).map((item) => item.id))
+
+  expect(
+    (
+      await request.delete(`/api/destinations/${subscription.destination.id}`)
+    ).status(),
+  ).toBe(200)
+  const allFailed = await request.get('/api/deliveries', {
+    params: { status: DeliveryStatusCode.Failed, pageSize: 17 },
+  })
+  const allFailedItems = parseDeliveryHistory(await allFailed.json())
+  expect(allFailedItems).toHaveLength(17)
+  expect(allFailedItems.filter((item) => !item.canReplay)).toHaveLength(1)
+
+  const inProgress = await request.get('/api/deliveries', {
+    params: { status: DeliveryStatusCode.InProgress, pageSize: 6 },
+  })
+  expect(inProgress.status()).toBe(200)
+  expect(parseDeliveryHistory(await inProgress.json())).toEqual([])
 })

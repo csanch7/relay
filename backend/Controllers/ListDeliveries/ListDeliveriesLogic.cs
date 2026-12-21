@@ -1,5 +1,6 @@
 using Relay.Data;
 using Microsoft.EntityFrameworkCore;
+using Relay.Data.Enums;
 
 namespace Relay.Controllers.ListDeliveries
 {
@@ -7,16 +8,18 @@ namespace Relay.Controllers.ListDeliveries
     {
         public virtual async Task<ListDeliveriesResponseDTO> ListDeliveriesAsync(
             Guid userId,
-            DateTime cursor,
-            Guid? cursorId = null
+            string? status,
+            DateTime? cursor,
+            Guid? cursorId = null,
+            string? searchText = null,
+            int pageSize = 16,
+            CancellationToken cancellationToken = default
         )
         {
 
             try
             {
-                int batchSize = 16;
-
-                DeliveryHistoryItem[] deliveries = await db.Deliveries
+                var query = db.Deliveries
                     .Where(del => del.UserId == userId)
                     .BeforeCursor(cursor, cursorId)
                     .Join(
@@ -32,11 +35,29 @@ namespace Relay.Controllers.ListDeliveries
                             AttemptCount = delivery.TotalAttempts,
                             CreatedAt = delivery.CreatedAt,
                             IdempotencyKey = delivery.IdempotencyKey,
-                        })
+                            DeliveredAt = delivery.DeliveredAt,
+                            CanReplay = delivery.Status == DeliveryStatus.Failed && destination.ArchivedAtUtc == null,
+                        });
+
+                if (!string.IsNullOrWhiteSpace(searchText))
+                {
+                    var searchPattern = $"%{searchText.Trim().ToLowerInvariant()}%";
+                    query = query.Where(delivery =>
+                        EF.Functions.Like(delivery.DestinationUrl.ToLower(), searchPattern) ||
+                        EF.Functions.Like(delivery.EventType.ToLower(), searchPattern) ||
+                        EF.Functions.Like(delivery.IdempotencyKey.ToLower(), searchPattern));
+                }
+
+                if (Enum.TryParse(status, true, out DeliveryStatus result) && Enum.IsDefined(result))
+                {
+                    query = query.Where(delivery => delivery.Status == result);
+                }
+
+                DeliveryHistoryItem[] deliveries = await query
                     .OrderByDescending(item => item.CreatedAt)
                     .ThenByDescending(item => item.Id)
-                    .Take(batchSize)
-                    .ToArrayAsync();
+                    .Take(pageSize)
+                    .ToArrayAsync(cancellationToken);
 
                 return new ListDeliveriesResponseDTO { Deliveries = deliveries };
             }

@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { DeliveryStatusCode } from '../api/contracts'
 import type {
@@ -7,7 +7,11 @@ import type {
   GetDeliveryResponse,
 } from '../api/contracts'
 import { getDelivery } from '../services/deliveryService'
-import { DeliveryStatus } from '../components/DeliveryPresentation'
+import {
+  DeliveryStatus,
+  DeliveryTimestamp,
+} from '../components/DeliveryPresentation'
+import CopyableValue from '../components/CopyableValue'
 import { useDeliveryReplay } from '../hooks/useDeliveryReplay'
 
 const retryDateFormat = new Intl.DateTimeFormat(undefined, {
@@ -193,14 +197,21 @@ function DeliveryDetail({ id }: { id: string }) {
     GetDeliveryResponse | 'loading' | 'not-found' | 'error'
   >('loading')
   const [request, setRequest] = useState(0)
+  const [refreshError, setRefreshError] = useState('')
   const heading = useRef<HTMLHeadingElement>(null)
   const delivery = typeof detail === 'object' ? detail : null
-  const replay = useDeliveryReplay()
+  const onStatus = useCallback((response: GetDeliveryResponse) => {
+    setDetail(response)
+    setRefreshError('')
+  }, [])
+  const replay = useDeliveryReplay(onStatus)
+  const trackDelivery = replay.trackDelivery
   const queued = replay.queuedDeliveryIds.includes(id)
+  const tracking = replay.pendingDeliveryIds.includes(id)
   const sending = replay.replayingDeliveryId === id
-  const canReplay = delivery?.canReplay && !queued
+  const canReplay = delivery?.canReplay && !tracking
   const canRefresh =
-    queued || delivery?.status === DeliveryStatusCode.InProgress
+    tracking || delivery?.status === DeliveryStatusCode.InProgress
 
   useEffect(() => {
     heading.current?.focus()
@@ -211,21 +222,40 @@ function DeliveryDetail({ id }: { id: string }) {
 
     getDelivery(id, controller.signal)
       .then((response) => {
-        if (!controller.signal.aborted) setDetail(response)
+        if (controller.signal.aborted) return
+        setDetail(response)
+        setRefreshError('')
+        if (response.status === DeliveryStatusCode.InProgress) {
+          trackDelivery(response, 'details')
+        }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         const notFound = isAxiosError(error) && error.response?.status === 404
-        setDetail(notFound ? 'not-found' : 'error')
+        setDetail((previous) =>
+          notFound
+            ? 'not-found'
+            : typeof previous === 'object'
+              ? previous
+              : 'error',
+        )
+        if (!notFound)
+          setRefreshError('Unable to refresh delivery status. Try again.')
       })
 
     return () => controller.abort()
-  }, [id, request])
+  }, [id, request, trackDelivery])
 
   function retry() {
-    heading.current?.focus()
+    if (tracking) {
+      replay.refreshStatus()
+      return
+    }
     replay.reset()
-    setDetail('loading')
+    if (!delivery) {
+      heading.current?.focus()
+      setDetail('loading')
+    }
     setRequest((previous) => previous + 1)
   }
 
@@ -242,9 +272,16 @@ function DeliveryDetail({ id }: { id: string }) {
             {delivery?.eventType ?? 'Delivery details'}
           </h1>
           {delivery && (
-            <div>
+            <div className="delivery-detail-status">
               <DeliveryStatus status={delivery.status} queued={queued} />
-              {delivery.failureReason && <p>{delivery.failureReason}</p>}
+              {delivery.failureReason && (
+                <p className="delivery-failure-reason">
+                  {queued || delivery.status === DeliveryStatusCode.InProgress
+                    ? 'Previous failure: '
+                    : ''}
+                  {delivery.failureReason}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -269,12 +306,35 @@ function DeliveryDetail({ id }: { id: string }) {
       </header>
 
       {replay.feedback && (
-        <p
+        <div
           className={`content-state${replay.feedback.error ? ' content-state-error' : ''}`}
-          role={replay.feedback.error ? 'alert' : 'status'}
         >
-          {replay.feedback.message}
-        </p>
+          <p role={replay.feedback.error ? 'alert' : 'status'}>
+            {replay.feedback.message}
+          </p>
+          {replay.feedback.error && !tracking && canReplay && (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={retry}
+            >
+              Refresh status
+            </button>
+          )}
+        </div>
+      )}
+
+      {delivery && refreshError && (
+        <div className="content-state content-state-error">
+          <p role="alert">{refreshError}</p>
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={retry}
+          >
+            Try again
+          </button>
+        </div>
       )}
 
       {detail === 'loading' && (
@@ -302,6 +362,40 @@ function DeliveryDetail({ id }: { id: string }) {
 
       {delivery && (
         <>
+          <dl
+            className="panel workspace-panel delivery-identity"
+            aria-label="Delivery information"
+          >
+            <div>
+              <dt>Destination</dt>
+              <dd>{delivery.destinationUrl}</dd>
+            </div>
+            <div>
+              <dt>Created</dt>
+              <dd>
+                <DeliveryTimestamp timestamp={delivery.createdAt} />
+              </dd>
+            </div>
+            <div>
+              <dt>Delivery ID</dt>
+              <dd>
+                <CopyableValue value={delivery.id} label="delivery ID">
+                  <code>{delivery.id}</code>
+                </CopyableValue>
+              </dd>
+            </div>
+            <div>
+              <dt>Idempotency key</dt>
+              <dd>
+                <CopyableValue
+                  value={delivery.idempotencyKey}
+                  label="idempotency key"
+                >
+                  <code>{delivery.idempotencyKey || '—'}</code>
+                </CopyableValue>
+              </dd>
+            </div>
+          </dl>
           <section
             className="panel workspace-panel"
             aria-labelledby="delivery-attempts"

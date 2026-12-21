@@ -5,6 +5,10 @@ namespace Relay.Controllers.GetDelivery
 {
     public class GetDeliveryResponseDTO
     {
+        public required Guid Id { get; set; }
+        public required string DestinationUrl { get; set; }
+        public required string IdempotencyKey { get; set; }
+        public required DateTime CreatedAt { get; set; }
         public required DeliveryStatus Status { get; set; }
         public required bool CanReplay { get; set; }
         public string? FailureReason { get; set; }

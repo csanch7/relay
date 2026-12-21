@@ -132,7 +132,7 @@ test('registers, creates a destination, views a failed delivery and replays it',
   ).toBeVisible()
 
   relay.sqs.webhookStatuses.push(400, 204)
-  await submitEvent(request, apiKey, eventType)
+  const eventKey = await submitEvent(request, apiKey, eventType)
   await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
   await page.getByRole('link', { name: 'Deliveries', exact: true }).click()
   const delivery = page.getByRole('row').filter({ hasText: eventType })
@@ -141,14 +141,172 @@ test('registers, creates a destination, views a failed delivery and replays it',
   await expect(
     page.getByRole('heading', { name: 'Delivery attempts' }),
   ).toBeVisible()
-  await page.getByRole('button', { name: 'Replay', exact: true }).click()
+  const information = page.getByLabel('Delivery information')
+  await expect(information).toContainText(relay.sqs.webhookUrl)
+  await expect(information).toContainText(eventKey)
+  await expect(information).toContainText(
+    relay.delivery(eventKey).id.toLowerCase(),
+  )
   await expect(
-    page.getByText(`Replay queued for ${eventType}.`, { exact: false }),
+    information.getByRole('button', { name: 'Copy delivery ID' }),
   ).toBeVisible()
+  await page.getByRole('button', { name: 'Replay', exact: true }).click()
 
   await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(2)
-  await page.getByRole('button', { name: 'Refresh status' }).click()
-  await expect(page.getByText('Delivered', { exact: true })).toBeVisible()
+  await expect(page.getByText('Delivered', { exact: true })).toBeVisible({
+    timeout: 12_000,
+  })
+  await expect(
+    page.getByText(`Delivery completed for ${eventType}.`),
+  ).toBeVisible()
+  await expect(
+    page.getByText('Previous failure:', { exact: false }),
+  ).toHaveCount(0)
+})
+
+test('searches and filters delivery history and resets pagination', async ({
+  page,
+  request,
+  relay,
+}) => {
+  const email = newAccountEmail()
+  const registration = await request.post('/api/register', {
+    data: { email, password },
+  })
+  expect(registration.ok()).toBe(true)
+  const { apiKey } = await registration.json()
+  await page.goto('/deliveries')
+  await signIn(page, email)
+  await expect(
+    page.getByRole('heading', { name: 'Deliveries', exact: true }),
+  ).toBeVisible()
+
+  for (let i = 0; i < 16; i++) {
+    expect(
+      (
+        await page.request.post('/api/destinations', {
+          data: { url: relay.sqs.webhookUrl, eventType: 'order.created' },
+        })
+      ).ok(),
+    ).toBe(true)
+  }
+  expect(
+    (
+      await page.request.post('/api/destinations', {
+        data: {
+          url: `${relay.sqs.webhookUrl}?target=receipt`,
+          eventType: 'invoice.paid',
+        },
+      })
+    ).ok(),
+  ).toBe(true)
+  relay.sqs.webhookStatuses.push(...Array<number>(16).fill(400))
+  await submitEvent(request, apiKey, 'order.created')
+  await expect
+    .poll(() => relay.sqs.deleted.length, { timeout: 20_000 })
+    .toBe(16)
+  relay.sqs.webhookStatuses.push(204)
+  expect(
+    (
+      await sendEvent(request, apiKey, 'invoice.paid', 'invoice-unique-key')
+    ).status(),
+  ).toBe(202)
+  await expect
+    .poll(() => relay.sqs.deleted.length, { timeout: 12_000 })
+    .toBe(17)
+  await page.reload()
+
+  const search = page.getByRole('searchbox', { name: 'Search deliveries' })
+  const rows = page
+    .getByRole('table', { name: 'Delivery history' })
+    .locator('tbody tr')
+  const pagination = page.getByRole('navigation', {
+    name: 'Delivery history pagination',
+  })
+  await expect(rows).toHaveCount(15)
+  await pagination.getByRole('button', { name: 'Next' }).click()
+  await expect(pagination.getByText('Page 2')).toBeVisible()
+  await expect(rows).toHaveCount(2)
+
+  await search.fill('  UNIQUE-KEY  ')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('invoice-unique-key')
+  await expect(pagination.getByText('Page 1')).toBeVisible()
+  await expect(search).toBeFocused()
+
+  await search.fill('ORDER.CREATED')
+  await expect(rows).toHaveCount(15)
+  await expect(rows.first()).toContainText('order.created')
+
+  await search.fill('RECEIPT')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('invoice.paid')
+
+  await search.fill('does-not-exist')
+  await expect(page.getByText('No matching deliveries')).toBeVisible()
+
+  await search.clear()
+  await expect(rows).toHaveCount(15)
+  await expect(pagination.getByText('Page 1')).toBeVisible()
+
+  const status = page.getByLabel('Status', { exact: true })
+  await pagination.getByRole('button', { name: 'Next' }).click()
+  await expect(pagination.getByText('Page 2')).toBeVisible()
+  await status.selectOption({ label: 'Delivered' })
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('invoice.paid')
+  await expect(pagination.getByText('Page 1')).toBeVisible()
+
+  await status.selectOption({ label: 'Failed' })
+  await expect(rows).toHaveCount(15)
+  await expect(rows.first()).toContainText('order.created')
+  await search.fill('receipt')
+  await expect(page.getByText('No matching deliveries')).toBeVisible()
+
+  await search.clear()
+  await expect(rows).toHaveCount(15)
+  await status.selectOption({ label: 'In Progress' })
+  await expect(page.getByText('No matching deliveries')).toBeVisible()
+  await status.selectOption({ label: 'All statuses' })
+  await expect(rows).toHaveCount(15)
+  await expect(rows.first()).toContainText('invoice.paid')
+
+  await page.getByRole('link', { name: 'Overview' }).click()
+  const failed = page.getByRole('region', { name: 'Failed deliveries' })
+  await expect(failed.getByRole('listitem')).toHaveCount(5)
+  await expect(
+    failed.getByRole('button', { name: 'Replay order.created' }),
+  ).toHaveCount(5)
+  const firstDelivery = await failed
+    .getByRole('link')
+    .first()
+    .getAttribute('href')
+  await failed.getByRole('button', { name: 'Next' }).click()
+  await expect(failed.getByRole('status')).toHaveText('Page 2')
+  await expect(failed.getByRole('listitem')).toHaveCount(5)
+  await expect(failed.getByRole('link').first()).not.toHaveAttribute(
+    'href',
+    firstDelivery!,
+  )
+  await expect(page.getByText('No deliveries in progress.')).toBeVisible()
+
+  const replayedDelivery = await failed
+    .getByRole('link')
+    .first()
+    .getAttribute('href')
+  relay.sqs.webhookStatuses.push(204)
+  await failed
+    .getByRole('button', { name: 'Replay order.created' })
+    .first()
+    .click()
+  await expect(
+    failed.getByText('Delivery completed for order.created.'),
+  ).toBeVisible({ timeout: 12_000 })
+  await expect(failed.getByRole('link').first()).not.toHaveAttribute(
+    'href',
+    replayedDelivery!,
+  )
+  await expect(failed.getByRole('navigation').getByText('Page 2')).toBeVisible()
 })
 
 test('shows endpoint validation and keeps destination changes after a reload', async ({
@@ -208,6 +366,22 @@ test('shows endpoint validation and keeps destination changes after a reload', a
 
   await page
     .getByRole('button', { name: `Archive ${url} for ${eventType}` })
+    .click()
+  const archiveDialog = page.getByRole('dialog', {
+    name: 'Archive destination?',
+  })
+  await expect(archiveDialog).toBeVisible()
+  await expect(archiveDialog).toContainText(url)
+  await expect(
+    archiveDialog.getByRole('button', { name: 'Cancel' }),
+  ).toBeFocused()
+  await archiveDialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(activity).toBeVisible()
+  await page
+    .getByRole('button', { name: `Archive ${url} for ${eventType}` })
+    .click()
+  await archiveDialog
+    .getByRole('button', { name: 'Archive destination' })
     .click()
   await expect(
     page.getByText('Destination archived.', { exact: true }),
@@ -278,6 +452,10 @@ test('paginates destinations and returns to the previous page after archiving th
   await next.click()
   await expect(pagination.getByText('Page 2')).toBeVisible()
   await list.getByRole('button', { name: /Archive/ }).click()
+  await page
+    .getByRole('dialog', { name: 'Archive destination?' })
+    .getByRole('button', { name: 'Archive destination' })
+    .click()
   await expect(list.getByRole('listitem')).toHaveCount(15)
   await expect(pagination.getByText('Page 1')).toBeVisible()
   await expect(previous).toBeDisabled()
@@ -361,6 +539,19 @@ test('rotates an API key in settings and revokes the old key', async ({
   await signIn(page, email)
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   await page.getByRole('button', { name: 'Rotate API key' }).click()
+  const rotationDialog = page.getByRole('dialog', { name: 'Rotate API key?' })
+  await expect(
+    rotationDialog.getByRole('button', { name: 'Cancel' }),
+  ).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(rotationDialog).toBeHidden()
+  expect(
+    (
+      await sendEvent(request, original, 'order.created', randomUUID())
+    ).status(),
+  ).toBe(422)
+  await page.getByRole('button', { name: 'Rotate API key' }).click()
+  await rotationDialog.getByRole('button', { name: 'Rotate API key' }).click()
   await expect(
     page.getByText('API key rotated. Save the new key somewhere secure.'),
   ).toBeVisible()
