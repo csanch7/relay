@@ -12,6 +12,7 @@ import {
   DeliveryTimestamp,
 } from '../components/DeliveryPresentation'
 import CopyableValue from '../components/CopyableValue'
+import { LoadingStatus, Skeleton, SkeletonRows } from '../components/Skeleton'
 import { useDeliveryReplay } from '../hooks/useDeliveryReplay'
 
 const retryDateFormat = new Intl.DateTimeFormat(undefined, {
@@ -338,9 +339,7 @@ function DeliveryDetail({ id }: { id: string }) {
       )}
 
       {detail === 'loading' && (
-        <p className="content-state content-state-loading" role="status">
-          Loading event details…
-        </p>
+        <LoadingStatus>Loading event details…</LoadingStatus>
       )}
       {detail === 'not-found' && (
         <p className="content-state content-state-error" role="alert">
@@ -360,39 +359,54 @@ function DeliveryDetail({ id }: { id: string }) {
         </div>
       )}
 
-      {delivery && (
+      {(delivery || detail === 'loading') && (
         <>
           <dl
             className="panel workspace-panel delivery-identity"
             aria-label="Delivery information"
+            aria-busy={detail === 'loading'}
           >
             <div>
               <dt>Destination</dt>
-              <dd>{delivery.destinationUrl}</dd>
+              <dd>
+                {delivery ? delivery.destinationUrl : <Skeleton width="75%" />}
+              </dd>
             </div>
             <div>
               <dt>Created</dt>
               <dd>
-                <DeliveryTimestamp timestamp={delivery.createdAt} />
+                {delivery ? (
+                  <DeliveryTimestamp timestamp={delivery.createdAt} />
+                ) : (
+                  <Skeleton width="9rem" />
+                )}
               </dd>
             </div>
             <div>
               <dt>Delivery ID</dt>
               <dd>
-                <CopyableValue value={delivery.id} label="delivery ID">
-                  <code>{delivery.id}</code>
-                </CopyableValue>
+                {delivery ? (
+                  <CopyableValue value={delivery.id} label="delivery ID">
+                    <code>{delivery.id}</code>
+                  </CopyableValue>
+                ) : (
+                  <Skeleton width="85%" />
+                )}
               </dd>
             </div>
             <div>
               <dt>Idempotency key</dt>
               <dd>
-                <CopyableValue
-                  value={delivery.idempotencyKey}
-                  label="idempotency key"
-                >
-                  <code>{delivery.idempotencyKey || '—'}</code>
-                </CopyableValue>
+                {delivery ? (
+                  <CopyableValue
+                    value={delivery.idempotencyKey}
+                    label="idempotency key"
+                  >
+                    <code>{delivery.idempotencyKey || '—'}</code>
+                  </CopyableValue>
+                ) : (
+                  <Skeleton width="75%" />
+                )}
               </dd>
             </div>
           </dl>
@@ -401,7 +415,7 @@ function DeliveryDetail({ id }: { id: string }) {
             aria-labelledby="delivery-attempts"
           >
             <h2 id="delivery-attempts">Delivery attempts</h2>
-            {delivery.attempts.length === 0 ? (
+            {delivery?.attempts.length === 0 ? (
               <p className="content-state">
                 No delivery attempts recorded yet.
               </p>
@@ -410,9 +424,13 @@ function DeliveryDetail({ id }: { id: string }) {
                 className="history-table event-attempts"
                 role="region"
                 aria-labelledby="delivery-attempts"
-                tabIndex={0}
+                tabIndex={delivery ? 0 : undefined}
               >
-                <table aria-labelledby="delivery-attempts" role="table">
+                <table
+                  aria-labelledby="delivery-attempts"
+                  role="table"
+                  aria-busy={detail === 'loading'}
+                >
                   <thead role="rowgroup">
                     <tr role="row">
                       <th scope="col" role="columnheader">
@@ -430,9 +448,41 @@ function DeliveryDetail({ id }: { id: string }) {
                     </tr>
                   </thead>
                   <tbody role="rowgroup">
-                    {delivery.attempts.map((attempt) => (
-                      <DeliveryAttemptRow key={attempt.id} attempt={attempt} />
-                    ))}
+                    {delivery ? (
+                      delivery.attempts.map((attempt) => (
+                        <DeliveryAttemptRow
+                          key={attempt.id}
+                          attempt={attempt}
+                        />
+                      ))
+                    ) : (
+                      <SkeletonRows className="event-attempt-row" count={2}>
+                        <td>
+                          <span className="event-attempt-label">Attempt</span>
+                          <div className="skeleton-lines">
+                            <Skeleton width="75%" />
+                            <Skeleton width="55%" height="0.8125rem" />
+                          </div>
+                        </td>
+                        <td>
+                          <span className="event-attempt-label">Response</span>
+                          <div className="skeleton-lines">
+                            <Skeleton width="65%" />
+                            <Skeleton width="50%" height="0.8125rem" />
+                          </div>
+                        </td>
+                        <td>
+                          <span className="event-attempt-label">Elapsed</span>
+                          <Skeleton width="4rem" />
+                        </td>
+                        <td>
+                          <span className="event-attempt-label">
+                            Retry scheduled for
+                          </span>
+                          <Skeleton width="6rem" />
+                        </td>
+                      </SkeletonRows>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -443,9 +493,19 @@ function DeliveryDetail({ id }: { id: string }) {
             aria-labelledby="event-payload"
           >
             <h2 id="event-payload">Payload</h2>
-            <pre className="event-payload">
-              <code>{delivery.payload}</code>
-            </pre>
+            {delivery ? (
+              <pre className="event-payload">
+                <code>{delivery.payload}</code>
+              </pre>
+            ) : (
+              <div className="event-payload skeleton-lines" aria-hidden="true">
+                <Skeleton width="1rem" />
+                <Skeleton width="35%" />
+                <Skeleton width="55%" />
+                <Skeleton width="42%" />
+                <Skeleton width="1rem" />
+              </div>
+            )}
           </section>
         </>
       )}

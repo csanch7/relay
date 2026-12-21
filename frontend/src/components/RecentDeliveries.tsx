@@ -7,6 +7,7 @@ import { useOverviewDeliveries } from '../hooks/useOverviewDeliveries'
 import { DeliveryStatus, DeliveryTimestamp } from './DeliveryPresentation'
 import ListPagination from './ListPagination'
 import WorkspaceIcon from './WorkspaceIcon'
+import { LoadingStatus, Skeleton, SkeletonRows } from './Skeleton'
 
 interface RecentDeliveriesProps {
   request: number
@@ -41,16 +42,18 @@ export default function RecentDeliveries({
     >
       <div className="workspace-panel-heading delivery-heading">
         <h2 id="deliveries-today">Deliveries today</h2>
-        <ListPagination
-          compact
-          label="Deliveries today pagination"
-          page={page}
-          loading={loading}
-          canGoPrevious={canGoPrevious && replay.replayingDeliveryId === null}
-          canGoNext={canGoNext && replay.replayingDeliveryId === null}
-          onPrevious={previousPage}
-          onNext={nextPage}
-        />
+        {deliveries !== null && (
+          <ListPagination
+            compact
+            label="Deliveries today pagination"
+            page={page}
+            loading={loading}
+            canGoPrevious={canGoPrevious && replay.replayingDeliveryId === null}
+            canGoNext={canGoNext && replay.replayingDeliveryId === null}
+            onPrevious={previousPage}
+            onNext={nextPage}
+          />
+        )}
       </div>
       {replayFeedback && (
         <p
@@ -74,13 +77,8 @@ export default function RecentDeliveries({
           )}
         </div>
       )}
-      {deliveries === null && loading && (
-        <p
-          className="content-state content-state-loading delivery-notice"
-          role="status"
-        >
-          Loading today’s deliveries…
-        </p>
+      {loading && deliveries === null && (
+        <LoadingStatus>Loading today’s deliveries…</LoadingStatus>
       )}
       {!error && deliveries?.length === 0 && (
         <div className="delivery-empty" role="status">
@@ -89,7 +87,8 @@ export default function RecentDeliveries({
           <p>Send a webhook event to see its delivery here.</p>
         </div>
       )}
-      {deliveries && deliveries.length > 0 && (
+      {((deliveries === null && loading) ||
+        (deliveries && deliveries.length > 0)) && (
         <table
           className="delivery-table"
           role="table"
@@ -119,90 +118,134 @@ export default function RecentDeliveries({
             </tr>
           </thead>
           <tbody role="rowgroup">
-            {deliveries.map((delivery) => {
-              const wasQueued = replay.queuedDeliveryIds.includes(delivery.id)
-              const pending = replay.pendingDeliveryIds.includes(delivery.id)
-              const sending = replay.replayingDeliveryId === delivery.id
-              const canReplay = delivery.canReplay
+            {deliveries === null ? (
+              <SkeletonRows>
+                <td className="delivery-event">
+                  <div className="skeleton-lines">
+                    <Skeleton width="56%" />
+                    <Skeleton width="82%" height="0.8125rem" />
+                  </div>
+                </td>
+                <td className="delivery-state">
+                  <Skeleton width="5.5rem" height="1.25rem" />
+                </td>
+                <td className="delivery-count">
+                  <span className="delivery-mobile-label">Attempts</span>
+                  <Skeleton width="1.25rem" />
+                </td>
+                <td className="delivery-created">
+                  <span className="delivery-mobile-label">Created</span>
+                  <div className="skeleton-lines">
+                    <Skeleton width="85%" />
+                    <Skeleton width="60%" height="0.8125rem" />
+                  </div>
+                </td>
+                <td className="delivery-delivered">
+                  <span className="delivery-mobile-label">Delivered at</span>
+                  <div className="skeleton-lines">
+                    <Skeleton width="85%" />
+                    <Skeleton width="60%" height="0.8125rem" />
+                  </div>
+                </td>
+                <td className="delivery-action">
+                  <Skeleton width="4rem" height="1.75rem" />
+                </td>
+              </SkeletonRows>
+            ) : (
+              deliveries.map((delivery) => {
+                const wasQueued = replay.queuedDeliveryIds.includes(delivery.id)
+                const pending = replay.pendingDeliveryIds.includes(delivery.id)
+                const sending = replay.replayingDeliveryId === delivery.id
+                const canReplay = delivery.canReplay
 
-              return (
-                <tr key={delivery.id} role="row">
-                  <td role="cell" className="delivery-event">
-                    <Link to={deliveryPath(delivery.id)}>
-                      {delivery.eventType}
-                    </Link>
-                    <span
-                      className="history-destination"
-                      title={delivery.destinationUrl}
-                    >
-                      {delivery.destinationUrl}
-                    </span>
-                  </td>
-                  <td role="cell" className="delivery-state">
-                    <DeliveryStatus
-                      status={
-                        pending
-                          ? DeliveryStatusCode.InProgress
-                          : delivery.status
-                      }
-                      queued={wasQueued}
-                    />
-                  </td>
-                  <td role="cell" className="delivery-count">
-                    <span className="delivery-mobile-label" aria-hidden="true">
-                      Attempts
-                    </span>
-                    {delivery.attemptCount}
-                  </td>
-                  <td role="cell" className="delivery-created">
-                    <span className="delivery-mobile-label" aria-hidden="true">
-                      Created
-                    </span>
-                    <DeliveryTimestamp timestamp={delivery.createdAt} />
-                  </td>
-                  <td role="cell" className="delivery-delivered">
-                    <span className="delivery-mobile-label" aria-hidden="true">
-                      Delivered at
-                    </span>
-                    {delivery.deliveredAt === null ? (
+                return (
+                  <tr key={delivery.id} role="row">
+                    <td role="cell" className="delivery-event">
+                      <Link to={deliveryPath(delivery.id)}>
+                        {delivery.eventType}
+                      </Link>
                       <span
-                        className="workspace-muted"
-                        aria-label="Not recorded"
+                        className="history-destination"
+                        title={delivery.destinationUrl}
                       >
-                        —
+                        {delivery.destinationUrl}
                       </span>
-                    ) : (
-                      <DeliveryTimestamp timestamp={delivery.deliveredAt} />
-                    )}
-                  </td>
-                  <td role="cell" className="delivery-action">
-                    {canReplay && (
-                      <button
-                        className="button button-secondary delivery-replay"
-                        type="button"
-                        aria-label={`Replay ${delivery.eventType}`}
-                        aria-disabled={
-                          replay.replayingDeliveryId !== null ||
-                          loading ||
+                    </td>
+                    <td role="cell" className="delivery-state">
+                      <DeliveryStatus
+                        status={
                           pending
+                            ? DeliveryStatusCode.InProgress
+                            : delivery.status
                         }
-                        onClick={() => {
-                          if (
+                        queued={wasQueued}
+                      />
+                    </td>
+                    <td role="cell" className="delivery-count">
+                      <span
+                        className="delivery-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Attempts
+                      </span>
+                      {delivery.attemptCount}
+                    </td>
+                    <td role="cell" className="delivery-created">
+                      <span
+                        className="delivery-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Created
+                      </span>
+                      <DeliveryTimestamp timestamp={delivery.createdAt} />
+                    </td>
+                    <td role="cell" className="delivery-delivered">
+                      <span
+                        className="delivery-mobile-label"
+                        aria-hidden="true"
+                      >
+                        Delivered at
+                      </span>
+                      {delivery.deliveredAt === null ? (
+                        <span
+                          className="workspace-muted"
+                          aria-label="Not recorded"
+                        >
+                          —
+                        </span>
+                      ) : (
+                        <DeliveryTimestamp timestamp={delivery.deliveredAt} />
+                      )}
+                    </td>
+                    <td role="cell" className="delivery-action">
+                      {canReplay && (
+                        <button
+                          className="button button-secondary delivery-replay"
+                          type="button"
+                          aria-label={`Replay ${delivery.eventType}`}
+                          aria-disabled={
                             replay.replayingDeliveryId !== null ||
                             loading ||
                             pending
-                          )
-                            return
-                          void replay.queueReplay(delivery, 'today')
-                        }}
-                      >
-                        {sending ? 'Queuing…' : 'Replay'}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
+                          }
+                          onClick={() => {
+                            if (
+                              replay.replayingDeliveryId !== null ||
+                              loading ||
+                              pending
+                            )
+                              return
+                            void replay.queueReplay(delivery, 'today')
+                          }}
+                        >
+                          {sending ? 'Queuing…' : 'Replay'}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })
+            )}
           </tbody>
         </table>
       )}

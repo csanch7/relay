@@ -13,6 +13,7 @@ import { useDeliveryReplay } from '../hooks/useDeliveryReplay'
 function OverviewPage() {
   const [stats, setStats] = useState<Stats | 'loading' | 'error'>('loading')
   const [request, setRequest] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
   const [backgroundRequest, setBackgroundRequest] = useState(0)
   const onStatus = useCallback(
     (_delivery: GetDeliveryResponse, changed: boolean) => {
@@ -31,6 +32,9 @@ function OverviewPage() {
       .catch(() => {
         if (!controller.signal.aborted) setStats('error')
       })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefreshing(false)
+      })
 
     return () => controller.abort()
   }, [request, backgroundRequest])
@@ -38,7 +42,8 @@ function OverviewPage() {
   function refresh() {
     if (replay.replayingDeliveryId !== null) return
     replay.reset()
-    setStats('loading')
+    setRefreshing(true)
+    if (stats === 'error') setStats('loading')
     setRequest((previous) => previous + 1)
   }
 
@@ -52,17 +57,19 @@ function OverviewPage() {
           className="button button-secondary delivery-refresh"
           type="button"
           aria-disabled={
-            stats === 'loading' || replay.replayingDeliveryId !== null
+            stats === 'loading' ||
+            refreshing ||
+            replay.replayingDeliveryId !== null
           }
           onClick={() => {
-            if (stats !== 'loading') refresh()
+            if (stats !== 'loading' && !refreshing) refresh()
           }}
         >
           <WorkspaceIcon name="refresh" />
-          {stats === 'loading' ? 'Refreshing…' : 'Refresh'}
+          {stats === 'loading' || refreshing ? 'Refreshing…' : 'Refresh'}
         </button>
       </header>
-      <OverviewStats stats={stats} onRetry={refresh} />
+      <OverviewStats stats={stats} onRetry={refresh} refreshing={refreshing} />
       <div className="overview-operations">
         <div className="overview-status-events">
           <DeliveriesByStatus

@@ -7,6 +7,7 @@ import {
 import type { DeliveryReplay } from '../hooks/useDeliveryReplay'
 import { useOverviewDeliveries } from '../hooks/useOverviewDeliveries'
 import ListPagination from './ListPagination'
+import { LoadingStatus, Skeleton } from './Skeleton'
 
 const createdFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -57,20 +58,22 @@ export default function DeliveriesByStatus({
         <h2 id={headingId}>
           {failed ? 'Failed deliveries' : 'In-progress deliveries'}
         </h2>
-        <ListPagination
-          compact
-          label={
-            failed
-              ? 'Failed deliveries pagination'
-              : 'In-progress deliveries pagination'
-          }
-          page={page}
-          loading={loading}
-          canGoPrevious={canGoPrevious && replay.replayingDeliveryId === null}
-          canGoNext={canGoNext && replay.replayingDeliveryId === null}
-          onPrevious={previousPage}
-          onNext={nextPage}
-        />
+        {deliveries !== null && (
+          <ListPagination
+            compact
+            label={
+              failed
+                ? 'Failed deliveries pagination'
+                : 'In-progress deliveries pagination'
+            }
+            page={page}
+            loading={loading}
+            canGoPrevious={canGoPrevious && replay.replayingDeliveryId === null}
+            canGoNext={canGoNext && replay.replayingDeliveryId === null}
+            onPrevious={previousPage}
+            onNext={nextPage}
+          />
+        )}
       </div>
       {feedback && (
         <p
@@ -101,11 +104,25 @@ export default function DeliveriesByStatus({
         </div>
       )}
       {loading && deliveries === null && (
-        <p className="content-state content-state-loading" role="status">
+        <LoadingStatus>
           {failed
             ? 'Loading failed deliveries…'
             : 'Loading in-progress deliveries…'}
-        </p>
+        </LoadingStatus>
+      )}
+      {loading && deliveries === null && (
+        <ul className="status-events-list skeleton-list" aria-hidden="true">
+          {[1, 2].map((row) => (
+            <li key={row}>
+              <div className="skeleton-lines">
+                <Skeleton width="57%" />
+                <Skeleton width="86%" height="0.8125rem" />
+                <Skeleton width="72%" height="0.75rem" />
+              </div>
+              {failed && <Skeleton width="3.5rem" height="1.75rem" />}
+            </li>
+          ))}
+        </ul>
       )}
       {!error && deliveries?.length === 0 && (
         <p className="status-events-empty">

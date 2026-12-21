@@ -5,6 +5,8 @@ import CopyableValue from '../components/CopyableValue'
 import ConfirmationDialog from '../components/ConfirmationDialog'
 import ListPagination from '../components/ListPagination'
 import SearchField from '../components/SearchField'
+import DestinationListSkeleton from '../components/DestinationListSkeleton'
+import { LoadingStatus } from '../components/Skeleton'
 import WorkspaceIcon from '../components/WorkspaceIcon'
 import {
   createDestination,
@@ -370,10 +372,11 @@ function DestinationsPage() {
             />
           </div>
         </div>
-        {listState === 'loading' && (
-          <p className="content-state content-state-loading" role="status">
-            Loading destinations…
-          </p>
+        {listState === 'loading' && destinations.length === 0 && (
+          <LoadingStatus>Loading destinations…</LoadingStatus>
+        )}
+        {listState === 'loading' && destinations.length === 0 && (
+          <DestinationListSkeleton />
         )}
         {listState === 'error' && (
           <div className="content-state content-state-error">
@@ -406,7 +409,11 @@ function DestinationsPage() {
               <span>Endpoint</span>
               <span>Status</span>
             </div>
-            <ul className="destination-list" aria-label="Saved destinations">
+            <ul
+              className="destination-list"
+              aria-label="Saved destinations"
+              aria-busy={listState === 'loading'}
+            >
               {destinations.map((destination) => (
                 <li key={destination.id}>
                   <div className="destination-list-info">

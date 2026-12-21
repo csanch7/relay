@@ -10,6 +10,7 @@ import { listDeliveries } from '../services/deliveryService'
 import type { DeliveryCursor } from '../services/deliveryService'
 import ListPagination from '../components/ListPagination'
 import SearchField from '../components/SearchField'
+import { LoadingStatus, Skeleton, SkeletonRows } from '../components/Skeleton'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 
 export default function DeliveriesPage() {
@@ -157,12 +158,7 @@ function DeliveryHistory({
   return (
     <div className="event-history">
       {history === 'loading' && (
-        <p
-          className="content-state content-state-loading delivery-notice"
-          role="status"
-        >
-          Loading delivery history…
-        </p>
+        <LoadingStatus>Loading delivery history…</LoadingStatus>
       )}
       {history === 'error' && (
         <div className="content-state content-state-error delivery-notice">
@@ -176,8 +172,8 @@ function DeliveryHistory({
           </button>
         </div>
       )}
-      {Array.isArray(history) &&
-        (history.length === 0 ? (
+      {(history === 'loading' || Array.isArray(history)) &&
+        (Array.isArray(history) && history.length === 0 ? (
           <div className="content-state delivery-notice">
             <p className="state-title">
               {searchText || status !== undefined
@@ -195,6 +191,7 @@ function DeliveryHistory({
             className="event-history-table"
             role="table"
             aria-label="Delivery history"
+            aria-busy={history === 'loading' || isPaging}
           >
             <thead role="rowgroup">
               <tr role="row">
@@ -232,42 +229,77 @@ function DeliveryHistory({
               </tr>
             </thead>
             <tbody role="rowgroup">
-              {history.map((delivery) => (
-                <tr key={delivery.id} role="row">
-                  <td
-                    role="cell"
-                    className="delivery-event event-history-event"
-                  >
-                    <Link to={deliveryPath(delivery.id)}>
-                      {delivery.eventType}
-                    </Link>
-                    <span className="history-destination">
-                      {delivery.destinationUrl}
-                    </span>
+              {history === 'loading' ? (
+                <SkeletonRows>
+                  <td className="delivery-event event-history-event">
+                    <div className="skeleton-lines">
+                      <Skeleton width="50%" />
+                      <Skeleton width="85%" height="0.8125rem" />
+                    </div>
                   </td>
-                  <td role="cell" className="event-history-status">
-                    <DeliveryStatus status={delivery.status} />
+                  <td className="event-history-status">
+                    <Skeleton width="5.5rem" height="1.25rem" />
                   </td>
-                  <td role="cell" className="event-history-created">
+                  <td className="event-history-created">
                     <span className="event-history-label" aria-hidden="true">
                       Created
                     </span>
-                    <DeliveryTimestamp timestamp={delivery.createdAt} />
+                    <div className="skeleton-lines">
+                      <Skeleton width="85%" />
+                      <Skeleton width="65%" height="0.8125rem" />
+                    </div>
                   </td>
-                  <td role="cell" className="event-history-attempts">
+                  <td className="event-history-attempts">
                     <span className="event-history-label" aria-hidden="true">
                       Attempts
                     </span>
-                    {delivery.attemptCount}
+                    <Skeleton width="1.25rem" />
                   </td>
-                  <td role="cell" className="event-history-key">
+                  <td className="event-history-key">
                     <span className="event-history-label" aria-hidden="true">
                       Idempotency key
                     </span>
-                    <code>{delivery.idempotencyKey || '—'}</code>
+                    <Skeleton width="72%" />
                   </td>
-                </tr>
-              ))}
+                </SkeletonRows>
+              ) : (
+                history.map((delivery) => (
+                  <tr key={delivery.id} role="row">
+                    <td
+                      role="cell"
+                      className="delivery-event event-history-event"
+                    >
+                      <Link to={deliveryPath(delivery.id)}>
+                        {delivery.eventType}
+                      </Link>
+                      <span className="history-destination">
+                        {delivery.destinationUrl}
+                      </span>
+                    </td>
+                    <td role="cell" className="event-history-status">
+                      <DeliveryStatus status={delivery.status} />
+                    </td>
+                    <td role="cell" className="event-history-created">
+                      <span className="event-history-label" aria-hidden="true">
+                        Created
+                      </span>
+                      <DeliveryTimestamp timestamp={delivery.createdAt} />
+                    </td>
+                    <td role="cell" className="event-history-attempts">
+                      <span className="event-history-label" aria-hidden="true">
+                        Attempts
+                      </span>
+                      {delivery.attemptCount}
+                    </td>
+                    <td role="cell" className="event-history-key">
+                      <span className="event-history-label" aria-hidden="true">
+                        Idempotency key
+                      </span>
+                      <code>{delivery.idempotencyKey || '—'}</code>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         ))}

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import type { SignedDestination } from '../api/contracts'
 import ListPagination from '../components/ListPagination'
 import SearchField from '../components/SearchField'
+import DestinationListSkeleton from '../components/DestinationListSkeleton'
+import { LoadingStatus } from '../components/Skeleton'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { getSignedDestinationList } from '../services/destinationService'
 
@@ -132,10 +134,11 @@ function SignedDestinationsPage() {
             onChange={setSearchText}
           />
         </div>
-        {listState === 'loading' && (
-          <p className="content-state content-state-loading" role="status">
-            Loading signed destinations…
-          </p>
+        {listState === 'loading' && destinations.length === 0 && (
+          <LoadingStatus>Loading signed destinations…</LoadingStatus>
+        )}
+        {listState === 'loading' && destinations.length === 0 && (
+          <DestinationListSkeleton signed />
         )}
         {listState === 'error' && (
           <div className="content-state content-state-error">
@@ -168,6 +171,7 @@ function SignedDestinationsPage() {
           <ul
             className="signed-destination-list"
             aria-labelledby="signed-endpoints"
+            aria-busy={listState === 'loading'}
           >
             {destinations.map((destination) => (
               <li key={destination.id}>

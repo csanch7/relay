@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { signOut } from '../services/authService'
+import { LoadingStatus, Skeleton } from './Skeleton'
 
 export default function AuthButton() {
   const navigate = useNavigate()
@@ -24,7 +25,13 @@ export default function AuthButton() {
     }
   }
 
-  if (isCheckingSession) return null
+  if (isCheckingSession)
+    return (
+      <>
+        <LoadingStatus>Checking session…</LoadingStatus>
+        <Skeleton width="5rem" height="2.375rem" />
+      </>
+    )
 
   if (!authenticated) {
     return (

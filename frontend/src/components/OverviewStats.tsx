@@ -1,4 +1,5 @@
 import type { OverviewStats as Stats } from '../api/contracts'
+import { LoadingStatus, Skeleton } from './Skeleton'
 
 const latencyFormat = new Intl.NumberFormat(undefined, {
   style: 'unit',
@@ -15,9 +16,14 @@ function formatLatency(milliseconds: number | null) {
 interface OverviewStatsProps {
   stats: Stats | 'loading' | 'error'
   onRetry: () => void
+  refreshing?: boolean
 }
 
-export default function OverviewStats({ stats, onRetry }: OverviewStatsProps) {
+export default function OverviewStats({
+  stats,
+  onRetry,
+  refreshing = false,
+}: OverviewStatsProps) {
   return (
     <section
       className="panel workspace-panel"
@@ -33,11 +39,10 @@ export default function OverviewStats({ stats, onRetry }: OverviewStatsProps) {
           </p>
         )}
       </div>
-      {stats === 'loading' ? (
-        <p className="content-state content-state-loading" role="status">
-          Loading delivery metrics…
-        </p>
-      ) : stats === 'error' ? (
+      {(stats === 'loading' || refreshing) && (
+        <LoadingStatus>Loading delivery metrics…</LoadingStatus>
+      )}
+      {stats === 'error' ? (
         <div className="content-state content-state-error">
           <p role="alert">Unable to load delivery metrics.</p>
           <button
@@ -49,39 +54,56 @@ export default function OverviewStats({ stats, onRetry }: OverviewStatsProps) {
           </button>
         </div>
       ) : (
-        <dl className="overview-metrics">
+        <dl
+          className="overview-metrics"
+          aria-busy={stats === 'loading' || refreshing}
+        >
           <div>
             <dt>Delivery success rate</dt>
             <dd
               className={
-                stats.successRatePercentage === null
+                stats !== 'loading' && stats.successRatePercentage === null
                   ? 'metric-unavailable'
                   : undefined
               }
             >
-              {stats.successRatePercentage ?? 'No data'}
+              {stats === 'loading' ? (
+                <Skeleton width="4.5rem" />
+              ) : (
+                (stats.successRatePercentage ?? 'No data')
+              )}
             </dd>
           </div>
           <div>
             <dt>Average latency</dt>
             <dd
               className={
-                stats.averageLatencyMs === null
+                stats !== 'loading' && stats.averageLatencyMs === null
                   ? 'metric-unavailable'
                   : undefined
               }
             >
-              {formatLatency(stats.averageLatencyMs)}
+              {stats === 'loading' ? (
+                <Skeleton width="5.5rem" />
+              ) : (
+                formatLatency(stats.averageLatencyMs)
+              )}
             </dd>
           </div>
           <div>
             <dt>P95 latency</dt>
             <dd
               className={
-                stats.p95LatencyMs === null ? 'metric-unavailable' : undefined
+                stats !== 'loading' && stats.p95LatencyMs === null
+                  ? 'metric-unavailable'
+                  : undefined
               }
             >
-              {formatLatency(stats.p95LatencyMs)}
+              {stats === 'loading' ? (
+                <Skeleton width="5.5rem" />
+              ) : (
+                formatLatency(stats.p95LatencyMs)
+              )}
             </dd>
           </div>
         </dl>

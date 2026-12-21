@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import SiteHeader from '../components/SiteHeader'
+import { Skeleton } from '../components/Skeleton'
 import './HomePage.css'
 
 function HomePage() {
@@ -18,6 +19,7 @@ function HomePage() {
             replay failures when you’re ready.
           </p>
           <div className="home-actions" aria-busy={isCheckingSession}>
+            {isCheckingSession && <Skeleton width="11.5rem" height="3rem" />}
             {!isCheckingSession &&
               (authenticated ? (
                 <Link className="button button-primary" to="/overview">
