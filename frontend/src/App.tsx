@@ -1,6 +1,5 @@
 import './App.css'
 import { Outlet, Route, Routes } from 'react-router-dom'
-import { useAuth } from './auth/useAuth'
 import SiteHeader from './components/SiteHeader'
 import WorkspaceLayout from './components/WorkspaceLayout'
 import ProtectedRoute from './components/auth/ProtectedRoute'
@@ -25,32 +24,13 @@ function SiteLayout() {
   )
 }
 
-function DocsRoute() {
-  const { authenticated } = useAuth()
-
-  if (authenticated) {
-    return (
-      <WorkspaceLayout>
-        <DeveloperDocsPage />
-      </WorkspaceLayout>
-    )
-  }
-
-  return (
-    <>
-      <SiteHeader />
-      <DeveloperDocsPage />
-    </>
-  )
-}
-
 function App() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
       <Route path="*" element={<NotFoundPage />} />
-      <Route path="/docs" element={<DocsRoute />} />
       <Route element={<SiteLayout />}>
+        <Route path="/docs" element={<DeveloperDocsPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/login" element={<LoginPage />} />
       </Route>

@@ -48,7 +48,10 @@
   }
 }
 
-.workspace-layout {
+.workspace-layout,
+.api-key-page,
+.home-page,
+.site-header {
   --workspace-chrome: #eeeff1;
   --workspace-hover: #e2e4e7;
   --canvas: #f5f6f7;
@@ -60,7 +63,10 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .workspace-layout {
+  .workspace-layout,
+  .api-key-page,
+  .home-page,
+  .site-header {
     --workspace-chrome: #17191c;
     --workspace-hover: #303339;
     --canvas: #1c1e22;

@@ -95,6 +95,58 @@ test('takes a signed-out user back to the requested page after sign-in', async (
   ).toBeVisible()
 })
 
+test('opens standalone developer docs in a new tab from workspace links', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/docs')
+  await expect(
+    page.getByRole('heading', { name: 'Developer docs' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('navigation', { name: 'Workspace', exact: true }),
+  ).toHaveCount(0)
+
+  const email = newAccountEmail()
+  const registration = await request.post('/api/register', {
+    data: { email, password },
+  })
+  expect(registration.ok()).toBe(true)
+  await page.goto('/overview')
+  await signIn(page, email)
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+
+  const docsLink = page.getByRole('link', { name: /Developer docs/ })
+  const [docs] = await Promise.all([
+    page.waitForEvent('popup'),
+    docsLink.click(),
+  ])
+  await expect(docs).toHaveURL(/\/docs$/)
+  await expect(
+    docs.getByRole('heading', { name: 'Developer docs' }),
+  ).toBeVisible()
+  await expect(
+    docs.getByRole('navigation', { name: 'Workspace', exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    docs.getByRole('navigation', { name: 'On this page' }),
+  ).toBeVisible()
+  await expect(page).toHaveURL(/\/overview$/)
+  await docs.close()
+
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  const [settingsDocs] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('link', { name: /Open docs/ }).click(),
+  ])
+  await expect(settingsDocs).toHaveURL(/\/docs$/)
+  await expect(
+    settingsDocs.getByRole('heading', { name: 'Developer docs' }),
+  ).toBeVisible()
+  await expect(page).toHaveURL(/\/settings$/)
+  await settingsDocs.close()
+})
+
 test('registers, creates a destination, views a failed delivery and replays it', async ({
   page,
   request,
@@ -472,7 +524,13 @@ test('paginates signed destinations and preserves access to signing secrets', as
 
   for (let i = 0; i < 17; i++) {
     const created = await page.request.post('/api/destinations', {
-      data: { url: relay.sqs.webhookUrl, eventType: `order.created.${i}` },
+      data: {
+        url:
+          i === 0
+            ? `${relay.sqs.webhookUrl}?target=receipt`
+            : relay.sqs.webhookUrl,
+        eventType: `order.created.${i}`,
+      },
     })
     expect(created.ok()).toBe(true)
   }
@@ -510,6 +568,32 @@ test('paginates signed destinations and preserves access to signing secrets', as
   await expect(pagination.getByText('Page 1')).toBeVisible()
   await expect(list.getByRole('listitem')).toHaveCount(15)
   expect(await eventTypes.allTextContents()).toEqual(firstPage)
+
+  await next.click()
+  await expect(pagination.getByText('Page 2')).toBeVisible()
+  const search = page.getByRole('searchbox', {
+    name: 'Search signed destinations',
+  })
+  await search.fill('  RECEIPT  ')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(eventTypes).toHaveText('order.created.0')
+  await expect(pagination.getByText('Page 1')).toBeVisible()
+  await expect(search).toBeFocused()
+
+  await search.fill('ORDER.CREATED.2')
+  await expect(eventTypes).toHaveText('order.created.2')
+  await list
+    .getByRole('button', { name: 'Show encrypted signing secret' })
+    .click()
+  await expect(
+    list.getByRole('button', { name: 'Hide encrypted signing secret' }),
+  ).toBeVisible()
+
+  await search.fill('no-match')
+  await expect(page.getByText('No matching signed destinations')).toBeVisible()
+  await search.clear()
+  await expect(list.getByRole('listitem')).toHaveCount(15)
+  await expect(pagination.getByText('Page 1')).toBeVisible()
 })
 
 test('rotates an API key in settings and revokes the old key', async ({

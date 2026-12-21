@@ -224,7 +224,6 @@ function DestinationsPage() {
           <h1 ref={heading} tabIndex={-1}>
             Destinations
           </h1>
-          <p>Choose where Relay sends your webhook events.</p>
         </div>
         <button
           className="button button-primary"
@@ -361,11 +360,7 @@ function DestinationsPage() {
 
       <section className="panel workspace-list-panel destination-saved">
         <div className="workspace-list-toolbar">
-          <div
-            className="destination-search"
-            role="search"
-            aria-label="Destination filters"
-          >
+          <div role="search" aria-label="Destination filters">
             <SearchField
               id="searchTextInput"
               label="Search destinations"

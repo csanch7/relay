@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import CopyableValue from '../components/CopyableValue'
 import ConfirmationDialog from '../components/ConfirmationDialog'
+import WorkspaceIcon from '../components/WorkspaceIcon'
 import { rotateApiKey } from '../services/authService'
 
 function SettingsPage() {
@@ -101,8 +102,15 @@ function SettingsPage() {
               <h2 id="docs-heading">Developer docs</h2>
               <p>Code examples and webhook verification.</p>
             </div>
-            <Link className="button button-secondary" to="/docs">
+            <Link
+              className="button button-secondary"
+              to="/docs"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open docs (opens in a new tab)"
+            >
               Open docs
+              <WorkspaceIcon name="external" />
             </Link>
           </header>
         </section>

@@ -10,6 +10,7 @@ type IconName =
   | 'close'
   | 'add'
   | 'refresh'
+  | 'external'
 
 const shapes: Record<IconName, ReactNode> = {
   overview: (
@@ -49,6 +50,7 @@ const shapes: Record<IconName, ReactNode> = {
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   add: <path d="M12 5v14M5 12h14" />,
+  external: <path d="m7 17 10-10M9 7h8v8" />,
   refresh: (
     <path d="M19 10a7 7 0 0 0-12-4L4 9m0 0V4m0 5h5m-4 5a7 7 0 0 0 12 4l3-3m0 0v5m0-5h-5" />
   ),

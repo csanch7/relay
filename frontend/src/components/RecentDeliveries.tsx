@@ -6,6 +6,7 @@ import type { DeliveryReplay } from '../hooks/useDeliveryReplay'
 import { useOverviewDeliveries } from '../hooks/useOverviewDeliveries'
 import { DeliveryStatus, DeliveryTimestamp } from './DeliveryPresentation'
 import ListPagination from './ListPagination'
+import WorkspaceIcon from './WorkspaceIcon'
 
 interface RecentDeliveriesProps {
   request: number
@@ -81,9 +82,10 @@ export default function RecentDeliveries({
           Loading today’s deliveries…
         </p>
       )}
-      {deliveries?.length === 0 && (
-        <div className="content-state delivery-notice">
-          <p className="state-title">No deliveries today</p>
+      {!error && deliveries?.length === 0 && (
+        <div className="delivery-empty" role="status">
+          <WorkspaceIcon name="deliveries" />
+          <p className="delivery-empty-title">No deliveries today</p>
           <p>Send a webhook event to see its delivery here.</p>
         </div>
       )}

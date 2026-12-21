@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
-import AuthButton from '../components/AuthButton'
-import RelayWordmark from '../components/RelayWordmark'
+import SiteHeader from '../components/SiteHeader'
 import './HomePage.css'
 
 function HomePage() {
@@ -9,15 +8,7 @@ function HomePage() {
 
   return (
     <div className="home-page">
-      <header className="home-brand">
-        <RelayWordmark />
-        <div className="home-header-actions">
-          <Link className="button button-secondary" to="/docs">
-            Docs
-          </Link>
-          <AuthButton />
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="home-hero">
         <div className="home-copy">

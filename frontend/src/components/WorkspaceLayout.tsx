@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useMatch } from 'react-router-dom'
 import AuthButton from './AuthButton'
 import RelayWordmark from './RelayWordmark'
@@ -31,19 +30,23 @@ function WorkspaceLinks({ onNavigate }: { onNavigate?: () => void }) {
         <WorkspaceIcon name="settings" />
         Settings
       </NavLink>
-      <NavLink to="/docs" onClick={onNavigate}>
+      <Link
+        className="workspace-docs-link"
+        to="/docs"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Developer docs (opens in a new tab)"
+        onClick={onNavigate}
+      >
         <WorkspaceIcon name="docs" />
         Developer docs
-      </NavLink>
+        <WorkspaceIcon name="external" />
+      </Link>
     </nav>
   )
 }
 
-export default function WorkspaceLayout({
-  children,
-}: {
-  children?: ReactNode
-}) {
+export default function WorkspaceLayout() {
   const drawer = useRef<HTMLDialogElement>(null)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
@@ -96,7 +99,9 @@ export default function WorkspaceLayout({
         </div>
       </aside>
 
-      <div className="workspace-content">{children ?? <Outlet />}</div>
+      <div className="workspace-content">
+        <Outlet />
+      </div>
 
       <dialog
         ref={drawer}

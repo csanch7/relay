@@ -24,10 +24,11 @@ export async function getDestinationList(
 
 export async function getSignedDestinationList(
   cursorId: string | undefined,
+  searchText: string,
   signal?: AbortSignal,
 ): Promise<SignedDestination[]> {
   const response = await api.get('/destinations', {
-    params: { cursorId },
+    params: { cursorId, searchText },
     signal,
   })
   return parseSignedDestinationListResponse(response.data)

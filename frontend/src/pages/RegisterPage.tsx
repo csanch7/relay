@@ -87,18 +87,20 @@ function RegisterPage() {
 
   if (apiKey) {
     return (
-      <main className="page page-narrow shell">
-        <section className="panel page-section">
+      <main className="page api-key-page">
+        <section className="panel page-section api-key-confirmation">
           <header className="page-heading">
             <h1 ref={keyHeading} tabIndex={-1}>
               Your API key
             </h1>
-            <p>Save this key somewhere secure before continuing.</p>
+            <p id="api-key-instructions">
+              Save this key somewhere secure before continuing.
+            </p>
           </header>
           <div className="form-stack">
             <div className="field">
               <label htmlFor="api-key">API key</label>
-              <CopyableValue value={apiKey} label="API key">
+              <CopyableValue value={apiKey} label="API key" showLabel>
                 <textarea
                   id="api-key"
                   className="api-key"
@@ -106,13 +108,14 @@ function RegisterPage() {
                   rows={3}
                   readOnly
                   spellCheck={false}
+                  aria-describedby="api-key-instructions"
                 />
               </CopyableValue>
             </div>
           </div>
-          <p className="form-footer">
-            <Link to="/login">Continue to sign in</Link>
-          </p>
+          <Link className="button button-primary" to="/login">
+            Continue to sign in
+          </Link>
         </section>
       </main>
     )

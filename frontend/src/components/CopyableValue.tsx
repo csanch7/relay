@@ -4,12 +4,14 @@ import type { ReactNode } from 'react'
 interface CopyableValueProps {
   value: string
   label: string
+  showLabel?: boolean
   children: ReactNode
 }
 
 export default function CopyableValue({
   value,
   label,
+  showLabel = false,
   children,
 }: CopyableValueProps) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>(
@@ -39,7 +41,7 @@ export default function CopyableValue({
     <div className="copyable-value">
       {children}
       <button
-        className="button button-secondary copy-value-button"
+        className={`button button-secondary copy-value-button${showLabel ? ' copy-value-button-labelled' : ''}`}
         type="button"
         aria-label={`Copy ${label}`}
         aria-disabled={status === 'copying' || undefined}
@@ -65,6 +67,7 @@ export default function CopyableValue({
             </>
           )}
         </svg>
+        {showLabel && <span>{copied ? 'Copied' : 'Copy'}</span>}
       </button>
       <span className="visually-hidden" role="status">
         {copied && 'Copied to clipboard.'}

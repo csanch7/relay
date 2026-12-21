@@ -47,7 +47,6 @@ function OverviewPage() {
       <header className="workspace-heading">
         <div className="page-heading">
           <h1>Overview</h1>
-          <p>Monitor webhook deliveries and replay failures.</p>
         </div>
         <button
           className="button button-secondary delivery-refresh"

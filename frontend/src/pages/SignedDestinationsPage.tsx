@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SignedDestination } from '../api/contracts'
 import ListPagination from '../components/ListPagination'
+import SearchField from '../components/SearchField'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { getSignedDestinationList } from '../services/destinationService'
 
 function SigningSecret({ value }: { value: string }) {
@@ -40,6 +42,9 @@ function SigningSecret({ value }: { value: string }) {
 
 function SignedDestinationsPage() {
   const [destinations, setDestinations] = useState<SignedDestination[]>([])
+  const [searchText, setSearchText] = useState('')
+  const debouncedSearchText = useDebouncedValue(searchText.trim())
+  const [listSearchText, setListSearchText] = useState(debouncedSearchText)
   const [listState, setListState] = useState<'loading' | 'ready' | 'error'>(
     'loading',
   )
@@ -48,9 +53,21 @@ function SignedDestinationsPage() {
   const [next, setNext] = useState<string>()
   const listHeading = useRef<HTMLHeadingElement>(null)
 
+  if (listSearchText !== debouncedSearchText) {
+    setListSearchText(debouncedSearchText)
+    setCursors([undefined])
+    setNext(undefined)
+    setDestinations([])
+    setListState('loading')
+  }
+
   useEffect(() => {
     const controller = new AbortController()
-    getSignedDestinationList(cursors[cursors.length - 1], controller.signal)
+    getSignedDestinationList(
+      cursors[cursors.length - 1],
+      listSearchText,
+      controller.signal,
+    )
       .then((response) => {
         if (controller.signal.aborted) return
         if (response.length === 0 && cursors.length > 1) {
@@ -66,7 +83,7 @@ function SignedDestinationsPage() {
         if (!controller.signal.aborted) setListState('error')
       })
     return () => controller.abort()
-  }, [listRequest, cursors])
+  }, [listRequest, cursors, listSearchText])
 
   function retryList() {
     listHeading.current?.focus()
@@ -106,6 +123,15 @@ function SignedDestinationsPage() {
             Endpoints
           </h2>
         </header>
+        <div role="search" aria-label="Signed destination filters">
+          <SearchField
+            id="signedDestinationSearch"
+            label="Search signed destinations"
+            placeholder="Event type or endpoint URL"
+            value={searchText}
+            onChange={setSearchText}
+          />
+        </div>
         {listState === 'loading' && (
           <p className="content-state content-state-loading" role="status">
             Loading signed destinations…
@@ -125,8 +151,17 @@ function SignedDestinationsPage() {
         )}
         {listState === 'ready' && destinations.length === 0 && (
           <div className="content-state">
-            <p>No signed destinations yet.</p>
-            <Link to="/destinations">Manage destinations</Link>
+            {listSearchText ? (
+              <>
+                <p className="state-title">No matching signed destinations</p>
+                <p>Try a different event type or endpoint URL.</p>
+              </>
+            ) : (
+              <>
+                <p>No signed destinations yet.</p>
+                <Link to="/destinations">Manage destinations</Link>
+              </>
+            )}
           </div>
         )}
         {destinations.length > 0 && (
