@@ -718,20 +718,21 @@ test('rejects anonymous access and keeps deliveries and destinations scoped to t
     const { id: destinationId } = subscription.destination
     const ownerView = await request.get(`/api/deliveries/${id}`)
     expect(ownerView.status()).toBe(200)
+    const removedDestinationView = await request.get(`/api/destinations/${destinationId}`)
+    expect(removedDestinationView.status()).toBe(404)
 
     await registerAndSignIn(other)
-    const [delivery, replay, destination, toggle, archive] = await Promise.all([
+    const [delivery, replay, toggle, archive] = await Promise.all([
       other.get(`/api/deliveries/${id}`),
       other.post(`/api/deliveries/${id}/replay`),
-      other.get(`/api/destinations/${destinationId}`),
       other.post(`/api/destinations/${destinationId}/toggle`),
       other.delete(`/api/destinations/${destinationId}`),
     ])
     expect(
-      [delivery, replay, destination, toggle, archive].map((response) =>
+      [delivery, replay, toggle, archive].map((response) =>
         response.status(),
       ),
-    ).toEqual([404, 404, 404, 404, 404])
+    ).toEqual([404, 404, 404, 404])
     const destinations = await other.get('/api/destinations')
     expect(await destinations.json()).toEqual([])
     expect(relay.sqs.retryDelays).toEqual([])

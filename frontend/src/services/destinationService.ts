@@ -2,7 +2,6 @@ import {
   parseDestinationListResponse,
   parseCreatedDestinationResponse,
   type Destination,
-  parseGetDestinationResponse,
   type CreateDestinationRequest,
   type CreateDestinationResponse,
   parseDestinationActivityResponse,
@@ -10,17 +9,6 @@ import {
   type SignedDestination,
 } from '../api/contracts'
 import { api } from './api'
-
-export async function getDestination(
-  destinationId: string,
-  signal?: AbortSignal,
-) {
-  const response = await api.get(
-    `/destinations/${encodeURIComponent(destinationId)}`,
-    { signal },
-  )
-  return parseGetDestinationResponse(response.data)
-}
 
 export async function getDestinationList(
   cursorId: string | undefined,

@@ -8,7 +8,6 @@ import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import DestinationsPage from './pages/DestinationsPage'
-import DestinationDetailPage from './pages/DestinationDetailPage'
 import OverviewPage from './pages/OverviewPage'
 import DeliveryDetailPage from './pages/DeliveryDetailPage'
 import DeliveriesPage from './pages/DeliveriesPage'
@@ -59,7 +58,6 @@ function App() {
         <Route element={<WorkspaceLayout />}>
           <Route path="/overview" element={<OverviewPage />} />
           <Route path="/destinations" element={<DestinationsPage />} />
-          <Route path="/destinations/:id" element={<DestinationDetailPage />} />
           <Route path="/deliveries" element={<DeliveriesPage />} />
           <Route path="/deliveries/:id" element={<DeliveryDetailPage />} />
           <Route path="/settings" element={<SettingsPage />} />

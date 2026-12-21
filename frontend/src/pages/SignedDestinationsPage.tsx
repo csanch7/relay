@@ -1,4 +1,3 @@
-import { destinationPath } from '../paths'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { SignedDestination } from '../api/contracts'
@@ -138,9 +137,9 @@ function SignedDestinationsPage() {
             {destinations.map((destination) => (
               <li key={destination.id}>
                 <div className="destination-list-info">
-                  <Link to={destinationPath(destination.id)}>
+                  <span className="destination-list-url">
                     {destination.url}
-                  </Link>
+                  </span>
                   <code>{destination.eventType}</code>
                 </div>
                 <SigningSecret value={destination.encryptedSigningSecret} />

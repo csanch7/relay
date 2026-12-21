@@ -67,10 +67,6 @@ export interface DeliveryAttemptDetails {
   attemptNumber: number
 }
 
-export interface GetDestinationResponse {
-  url: string
-}
-
 interface DeliveryListItem {
   id: string
   eventType: string
@@ -270,12 +266,6 @@ export function parseSignedDestinationListResponse(
       encryptedSigningSecret: readString(destination, 'signingSecret'),
     }
   })
-}
-
-export function parseGetDestinationResponse(
-  value: unknown,
-): GetDestinationResponse {
-  return { url: readString(readObject(value, 'destination'), 'url') }
 }
 
 export function parseDeliveryHistory(value: unknown): DeliveryHistoryItem[] {

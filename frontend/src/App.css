@@ -339,10 +339,6 @@
   overflow-wrap: anywhere;
 }
 
-.destination-detail {
-  width: min(100%, 42rem);
-}
-
 .settings-panel-description {
   display: grid;
   flex: 1 1 17rem;
@@ -462,16 +458,10 @@
   grid-area: details;
 }
 
-.destination-list-info a {
+.destination-list-url {
   color: var(--ink);
   font-weight: 650;
   line-height: 1.35;
-  text-decoration-color: var(--field-border);
-}
-
-.destination-list-info a:hover {
-  color: var(--accent);
-  text-decoration-color: currentColor;
 }
 
 .destination-list-info code {

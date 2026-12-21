@@ -1,7 +1,5 @@
-import { destinationPath } from '../paths'
 import { isAxiosError } from 'axios'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import type { CreateDestinationResponse, Destination } from '../api/contracts'
 import CopyableValue from '../components/CopyableValue'
 import ConfirmationDialog from '../components/ConfirmationDialog'
@@ -413,9 +411,9 @@ function DestinationsPage() {
               {destinations.map((destination) => (
                 <li key={destination.id}>
                   <div className="destination-list-info">
-                    <Link to={destinationPath(destination.id)}>
+                    <span className="destination-list-url">
                       {destination.url}
-                    </Link>
+                    </span>
                     <code>{destination.eventType}</code>
                   </div>
 

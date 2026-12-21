@@ -128,7 +128,7 @@ test('registers, creates a destination, views a failed delivery and replays it',
   ).toBeVisible()
   await dialog.getByRole('button', { name: 'Done' }).click()
   await expect(
-    page.getByRole('link', { name: relay.sqs.webhookUrl }),
+    page.getByText(relay.sqs.webhookUrl, { exact: true }),
   ).toBeVisible()
 
   relay.sqs.webhookStatuses.push(400, 204)
@@ -393,7 +393,7 @@ test('shows endpoint validation and keeps destination changes after a reload', a
   await expect(
     page.getByText('No destinations yet', { exact: false }),
   ).toBeVisible()
-  await expect(page.getByRole('link', { name: url })).toHaveCount(0)
+  await expect(page.getByText(url, { exact: true })).toHaveCount(0)
 })
 
 test('paginates destinations and returns to the previous page after archiving the final item', async ({
@@ -429,26 +429,20 @@ test('paginates destinations and returns to the previous page after archiving th
   const next = pagination.getByRole('button', { name: 'Next' })
   const previous = pagination.getByRole('button', { name: 'Previous' })
   await expect(list.getByRole('listitem')).toHaveCount(15)
-  const firstPage = await list
-    .getByRole('link')
-    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+  await expect(list.getByRole('link')).toHaveCount(0)
+  const eventTypes = list.locator('.destination-list-info code')
+  const firstPage = await eventTypes.allTextContents()
   await expect(previous).toBeDisabled()
   await next.click()
   await expect(pagination.getByText('Page 2')).toBeVisible()
   await expect(list.getByRole('listitem')).toHaveCount(1)
-  expect(firstPage).not.toContain(
-    await list.getByRole('link').getAttribute('href'),
-  )
+  expect(firstPage).not.toContain(await eventTypes.textContent())
   await expect(next).toBeDisabled()
 
   await previous.click()
   await expect(pagination.getByText('Page 1')).toBeVisible()
   await expect(list.getByRole('listitem')).toHaveCount(15)
-  expect(
-    await list
-      .getByRole('link')
-      .evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
-  ).toEqual(firstPage)
+  expect(await eventTypes.allTextContents()).toEqual(firstPage)
   await next.click()
   await expect(pagination.getByText('Page 2')).toBeVisible()
   await list.getByRole('button', { name: /Archive/ }).click()
@@ -493,18 +487,16 @@ test('paginates signed destinations and preserves access to signing secrets', as
   const next = pagination.getByRole('button', { name: 'Next' })
   const previous = pagination.getByRole('button', { name: 'Previous' })
   await expect(list.getByRole('listitem')).toHaveCount(15)
-  const firstPage = await list
-    .getByRole('link')
-    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+  await expect(list.getByRole('link')).toHaveCount(0)
+  const eventTypes = list.locator('.destination-list-info code')
+  const firstPage = await eventTypes.allTextContents()
   await expect(previous).toBeDisabled()
   await next.click()
   await expect(pagination.getByText('Page 2')).toBeVisible()
   await expect(list.getByRole('listitem')).toHaveCount(2)
   await expect(next).toBeDisabled()
-  for (const link of await list
-    .getByRole('link')
-    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))) {
-    expect(firstPage).not.toContain(link)
+  for (const eventType of await eventTypes.allTextContents()) {
+    expect(firstPage).not.toContain(eventType)
   }
 
   const endpoint = list.getByRole('listitem').first()
@@ -517,11 +509,7 @@ test('paginates signed destinations and preserves access to signing secrets', as
   await previous.click()
   await expect(pagination.getByText('Page 1')).toBeVisible()
   await expect(list.getByRole('listitem')).toHaveCount(15)
-  expect(
-    await list
-      .getByRole('link')
-      .evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
-  ).toEqual(firstPage)
+  expect(await eventTypes.allTextContents()).toEqual(firstPage)
 })
 
 test('rotates an API key in settings and revokes the old key', async ({
