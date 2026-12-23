@@ -87,5 +87,6 @@ Thumbs.db
 
 *.playwright-cli
 *.md
+!/ENVIRONMENTS.md
 
 .impeccable

@@ -13,6 +13,20 @@ jobs:
     name: Test and build Relay
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relay_test
+          POSTGRES_PASSWORD: relay_test
+          POSTGRES_DB: relay_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relay_test -d relay_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v5
@@ -36,6 +50,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Test backend and frontend
         working-directory: frontend
+        env:
+          RELAY_TEST_POSTGRES_URL: postgresql://relay_test:relay_test@127.0.0.1:5432/relay_test?sslmode=disable
         run: npm test
       - name: Build Docker image
         run: docker build --tag relay:ci .

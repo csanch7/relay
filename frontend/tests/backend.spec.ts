@@ -691,6 +691,74 @@ test('accepts repeated submissions for the same event and rejects a conflicting 
   expect(relay.sqs.webhookRequests).toHaveLength(1)
 })
 
+base.describe('PostgreSQL idempotency', () => {
+  base.use({ postgresDatabaseUrl: process.env.RELAY_TEST_POSTGRES_URL })
+  base.skip(
+    !process.env.RELAY_TEST_POSTGRES_URL,
+    'Requires a PostgreSQL test database',
+  )
+
+  base(
+    'serializes concurrent submissions for the same idempotency key',
+    async ({ request, relayApp }) => {
+      const apiKey = await registerAndSignIn(request)
+      await addDestination(request, relayApp.sqs.webhookUrl)
+      await addDestination(request, relayApp.sqs.webhookUrl)
+      await addDestination(request, relayApp.sqs.webhookUrl, 'invoice.paid')
+      relayApp.sqs.webhookStatuses.push(204, 204, 204, 204)
+
+      const eventKey = randomUUID()
+      const identical = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          sendEvent(request, apiKey, eventType, eventKey),
+        ),
+      )
+      expect(identical.map((response) => response.status())).toEqual(
+        Array(10).fill(202),
+      )
+      expect(
+        (
+          await sendEvent(request, apiKey, eventType, eventKey, {
+            orderId: 'changed',
+          })
+        ).status(),
+      ).toBe(409)
+
+      const conflictKey = randomUUID()
+      const conflicting = await Promise.all([
+        sendEvent(request, apiKey, eventType, conflictKey),
+        sendEvent(request, apiKey, 'invoice.paid', conflictKey),
+      ])
+      expect(conflicting.map((response) => response.status()).sort()).toEqual([
+        202, 409,
+      ])
+      const expectedSecondDeliveries = conflicting[0].status() === 202 ? 2 : 1
+      const expectedTotal = 2 + expectedSecondDeliveries
+
+      await expect
+        .poll(() => relayApp.sqs.deleted.length, { timeout: 12_000 })
+        .toBe(expectedTotal)
+      expect(relayApp.sqs.published).toHaveLength(expectedTotal)
+      expect(relayApp.sqs.webhookRequests).toHaveLength(expectedTotal)
+
+      const response = await request.get('/api/deliveries')
+      expect(response.status()).toBe(200)
+      const { deliveries } = (await response.json()) as {
+        deliveries: { idempotencyKey: string }[]
+      }
+      expect(
+        deliveries.filter((delivery) => delivery.idempotencyKey === eventKey),
+      ).toHaveLength(2)
+      expect(
+        deliveries.filter(
+          (delivery) => delivery.idempotencyKey === conflictKey,
+        ),
+      ).toHaveLength(expectedSecondDeliveries)
+      expect(deliveries).toHaveLength(expectedTotal)
+    },
+  )
+})
+
 test('rejects anonymous access and keeps deliveries and destinations scoped to their owner', async ({
   playwright,
   request,

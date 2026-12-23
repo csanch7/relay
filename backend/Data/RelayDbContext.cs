@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Relay.Data.Models;
 
@@ -15,6 +16,9 @@ namespace Relay.Data
         public DbSet<WebhookDelivery> Deliveries => Set<WebhookDelivery>();
         public DbSet<Destination> Destinations => Set<Destination>();
         public DbSet<DeliveryAttempt> DeliveryAttempts => Set<DeliveryAttempt>();
+
+        public virtual IExecutionStrategy CreateEventSubmissionExecutionStrategy()
+            => Database.CreateExecutionStrategy();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

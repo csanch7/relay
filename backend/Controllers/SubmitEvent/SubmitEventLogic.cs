@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Relay.Data;
@@ -33,8 +34,31 @@ namespace Relay.Controllers.SubmitEvent
             string idempotencyKey,
             CancellationToken cancellationToken)
         {
-            // SQLite serializes the key check and inserts so concurrent requests cannot both create deliveries.
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var strategy = db.CreateEventSubmissionExecutionStrategy();
+            var result = await strategy.ExecuteAsync(
+                token => SubmitEventOnceAsync(request, ownerId, idempotencyKey, token),
+                cancellationToken);
+
+            if (result == SubmitEventResult.Accepted)
+            {
+                // A previous request may have committed before signaling the publisher.
+                publishSignal.RequestDrain();
+            }
+
+            return result;
+        }
+
+        private async Task<SubmitEventResult> SubmitEventOnceAsync(
+            SubmitEventRequestDTO request,
+            Guid ownerId,
+            string idempotencyKey,
+            CancellationToken cancellationToken)
+        {
+            // Each retry starts with a fresh transaction and discards failed tracked inserts.
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
+
             var existing = await db.Deliveries.AsNoTracking()
                 .Where(delivery => delivery.UserId == ownerId && delivery.IdempotencyKey == idempotencyKey)
                 .Select(delivery => new { delivery.EventType, delivery.Payload })
@@ -76,7 +100,6 @@ namespace Relay.Controllers.SubmitEvent
 
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            publishSignal.RequestDrain();
 
             return SubmitEventResult.Accepted;
         }

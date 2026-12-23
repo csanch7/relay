@@ -2,6 +2,8 @@
 
 Relay accepts events over HTTP and delivers signed webhooks to destinations subscribed to each event type. The dashboard shows delivery attempts and lets you replay failed deliveries.
 
+See [Relay environments](ENVIRONMENTS.md) for the local, production and automated testing configurations.
+
 ## Run locally with Docker
 
 Install Docker with Compose, then run these commands from the repository root.
@@ -44,7 +46,7 @@ npm --prefix frontend exec -- playwright install chromium
 npm --prefix frontend test
 ```
 
-The backend tests cover webhook signatures, retry exhaustion, replay, database errors, idempotency, account isolation, and routing to active destinations. The Chromium tests cover sign-up, sign-in, destination validation and management, delivery history, replay, and API key rotation. Both suites run Relay against temporary SQLite databases and a local SQS stub, so they need no AWS or Neon credentials. Run either suite with `npm --prefix frontend test -- --project=backend` or `npm --prefix frontend test -- --project=frontend`.
+The backend tests cover webhook signatures, retry exhaustion, replay, database errors, idempotency, account isolation, and routing to active destinations. The Chromium tests cover sign-up, sign-in, destination validation and management, delivery history, replay, and API key rotation. By default, both suites use temporary SQLite databases and a local SQS stub. A PostgreSQL concurrency regression test runs when `RELAY_TEST_POSTGRES_URL` points to an isolated test database, which GitHub Actions provisions automatically. No AWS or Neon production credentials are needed. Run either suite with `npm --prefix frontend test -- --project=backend` or `npm --prefix frontend test -- --project=frontend`.
 
 GitHub Actions runs the tests and builds the frontend and Docker image on pull requests and pushes to `main`. After applying any pending Neon migrations, connect this GitHub repository to Render as a Blueprint. The Blueprint specifies an Ohio web service on the paid 0.5 CPU, 512 MB plan, prompts for the Neon and AWS settings, and enables **After CI Checks Pass** for subsequent deploys. [Render Blueprints](https://render.com/docs/blueprint-spec) · [Render deploy settings](https://render.com/docs/deploys#configuring-auto-deploys)
 

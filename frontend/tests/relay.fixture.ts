@@ -22,11 +22,15 @@ interface Delivery {
   run: number
 }
 
-export interface RelayFixture {
+interface RelayAppFixture {
   origin: string
   sqs: SqsStub
-  db: DatabaseSync
   output: () => string
+  databasePath: string
+}
+
+export interface RelayFixture extends RelayAppFixture {
+  db: DatabaseSync
   delivery: (eventKey: string) => Delivery
   outcomes: (deliveryId: string) => string[]
 }
@@ -44,13 +48,20 @@ const stop = async (app: ChildProcess) => {
 }
 
 export const test = base.extend<{
+  relayApp: RelayAppFixture
   relay: RelayFixture
   onRender: boolean
   allowLocalDestinations: boolean
+  postgresDatabaseUrl: string | undefined
 }>({
   onRender: [false, { option: true }],
   allowLocalDestinations: [true, { option: true }],
-  relay: async ({ onRender, allowLocalDestinations }, use, testInfo) => {
+  postgresDatabaseUrl: [undefined, { option: true }],
+  relayApp: async (
+    { onRender, allowLocalDestinations, postgresDatabaseUrl },
+    use,
+    testInfo,
+  ) => {
     if (!existsSync(assembly))
       throw new Error(
         'Run dotnet build Relay.sln --configuration Release first.',
@@ -59,7 +70,6 @@ export const test = base.extend<{
     const sqs = new SqsStub()
     const database = join(temp, 'relay.db')
     let app: ChildProcess | undefined
-    let db: DatabaseSync | undefined
     let output = ''
     try {
       await sqs.start()
@@ -83,7 +93,8 @@ export const test = base.extend<{
           Database__SeedDemoData: 'false',
           DataProtection__KeyDirectory: join(temp, 'keys'),
           DOTNET_ENVIRONMENT: 'Development',
-          ENVIRONMENT_TYPE: 'dev',
+          ENVIRONMENT_TYPE: postgresDatabaseUrl ? 'prod' : 'dev',
+          DATABASE_URL: postgresDatabaseUrl ?? '',
           RELAY_QUEUE_PROVIDER: 'sqs',
           RELAY_SQS_QUEUE_URL: sqs.queueUrl,
           RENDER: String(onRender),
@@ -105,14 +116,31 @@ export const test = base.extend<{
         .poll(address, { message: 'Relay startup', timeout: 15_000 })
         .toBeTruthy()
 
-      const connection = new DatabaseSync(database)
-      db = connection
-      connection.exec('PRAGMA busy_timeout = 5000')
       await use({
         origin: address()!,
         sqs,
-        db: connection,
         output: () => output,
+        databasePath: database,
+      })
+    } finally {
+      if (testInfo.status !== testInfo.expectedStatus) {
+        await testInfo.attach('Relay logs', {
+          body: output,
+          contentType: 'text/plain',
+        })
+      }
+      if (app) await stop(app)
+      await sqs.stop()
+      await rm(temp, { recursive: true, force: true })
+    }
+  },
+  relay: async ({ relayApp }, use) => {
+    const connection = new DatabaseSync(relayApp.databasePath)
+    try {
+      connection.exec('PRAGMA busy_timeout = 5000')
+      await use({
+        ...relayApp,
+        db: connection,
         delivery: (eventKey) => {
           const row = connection
             .prepare(
@@ -132,20 +160,11 @@ export const test = base.extend<{
             .map((row) => String(row.outcome)),
       })
     } finally {
-      if (testInfo.status !== testInfo.expectedStatus) {
-        await testInfo.attach('Relay logs', {
-          body: output,
-          contentType: 'text/plain',
-        })
-      }
-      db?.close()
-      if (app) await stop(app)
-      await sqs.stop()
-      await rm(temp, { recursive: true, force: true })
+      connection.close()
     }
   },
-  baseURL: async ({ relay }, use) => {
-    await use(relay.origin)
+  baseURL: async ({ relayApp }, use) => {
+    await use(relayApp.origin)
   },
 })
 
