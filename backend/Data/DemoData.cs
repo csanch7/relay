@@ -42,17 +42,21 @@ namespace Relay.Data
             }
 
             var secrets = new SecretGenerator();
+            var now = DateTime.UtcNow;
+            var today = now.Date;
             var user = new User
             {
                 Id = Guid.NewGuid(),
                 Email = email,
                 PasswordHash = string.Empty,
                 ApiKeyHash = secrets.HashApiKey(secrets.GenerateApiKey()),
+                DailyWebhookDeliveries = 0,
+                MonthlyWebhookDeliveries = 0,
+                DailyResetTime = today,
+                MonthlyResetTime = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc)
             };
             user.PasswordHash = passwordHasher.HashPassword(user, "RelayDemo!2026");
             db.Users.Add(user);
-
-            var now = DateTime.UtcNow;
 
             foreach (var sample in Samples)
             {

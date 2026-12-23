@@ -20,12 +20,17 @@ namespace Relay.Controllers.RegisterUser
         )
         {
             var newApiKey = secretGenerator.GenerateApiKey();
+            var today = DateTime.UtcNow.Date;
             User newUser = new()
             {
                 Id = Guid.NewGuid(),
                 Email = request.Email,
                 PasswordHash = string.Empty,
-                ApiKeyHash = secretGenerator.HashApiKey(newApiKey)
+                ApiKeyHash = secretGenerator.HashApiKey(newApiKey),
+                DailyWebhookDeliveries = 0,
+                MonthlyWebhookDeliveries = 0,
+                DailyResetTime = today,
+                MonthlyResetTime = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc)
             };
             newUser.PasswordHash = passwordHasher.HashPassword(newUser, request.Password);
             db.Users.Add(newUser);

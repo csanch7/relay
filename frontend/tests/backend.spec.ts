@@ -691,6 +691,70 @@ test('accepts repeated submissions for the same event and rejects a conflicting 
   expect(relay.sqs.webhookRequests).toHaveLength(1)
 })
 
+base(
+  'resets delivery quotas at UTC day and month boundaries before charging new deliveries',
+  async ({ request, relay }) => {
+    const apiKey = await registerAndSignIn(request)
+    await addDestination(request, relay.sqs.webhookUrl)
+    await addDestination(request, relay.sqs.webhookUrl)
+
+    const today = new Date().toISOString().slice(0, 10)
+    const monthStart = `${today.slice(0, 7)}-01`
+    const previousDay = new Date(Date.parse(today) - 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    const previousMonth = new Date(Date.parse(monthStart) - 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+    const setUsage = relay.db.prepare(
+      'UPDATE Users SET DailyWebhookDeliveries = ?, DailyResetTime = ?, ' +
+        'MonthlyWebhookDeliveries = ?, MonthlyResetTime = ?',
+    )
+    const usage = () =>
+      relay.db
+        .prepare(
+          'SELECT DailyWebhookDeliveries AS daily, MonthlyWebhookDeliveries AS monthly, ' +
+            'substr(DailyResetTime, 1, 10) AS day, substr(MonthlyResetTime, 1, 10) AS month FROM Users',
+        )
+        .get()
+
+    setUsage.run(15, previousDay, 20, monthStart)
+    const eventKey = await submitEvent(request, apiKey, eventType)
+    expect(usage()).toMatchObject({
+      daily: 2,
+      monthly: 22,
+      day: today,
+      month: monthStart,
+    })
+
+    expect(
+      (await sendEvent(request, apiKey, eventType, eventKey)).status(),
+    ).toBe(202)
+    expect(usage()).toMatchObject({ daily: 2, monthly: 22 })
+
+    setUsage.run(200, previousDay, 5000, previousMonth)
+    await submitEvent(request, apiKey, eventType)
+    expect(usage()).toMatchObject({
+      daily: 2,
+      monthly: 2,
+      day: today,
+      month: monthStart,
+    })
+
+    setUsage.run(199, today, 2, monthStart)
+    expect(
+      (await sendEvent(request, apiKey, eventType, randomUUID())).status(),
+    ).toBe(429)
+    expect(usage()).toMatchObject({ daily: 199, monthly: 2 })
+
+    setUsage.run(2, today, 4999, monthStart)
+    expect(
+      (await sendEvent(request, apiKey, eventType, randomUUID())).status(),
+    ).toBe(429)
+    expect(usage()).toMatchObject({ daily: 2, monthly: 4999 })
+  },
+)
+
 base.describe('PostgreSQL idempotency', () => {
   base.use({ postgresDatabaseUrl: process.env.RELAY_TEST_POSTGRES_URL })
   base.skip(

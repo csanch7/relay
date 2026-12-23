@@ -54,7 +54,7 @@ namespace Relay.Controllers.SubmitEvent
                 string.IsNullOrEmpty(idempotencyKey) || idempotencyKey.Length > 128 ||
                 idempotencyKey.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
             {
-                ModelState.AddModelError("Idempotency-Key", "Provide one idempotency key of 1–128 characters without whitespace or control characters.");
+                ModelState.AddModelError("Idempotency-Key", "Provide one idempotency key of 1-128 characters without whitespace or control characters.");
                 return ValidationProblem(ModelState);
             }
 
@@ -82,6 +82,18 @@ namespace Relay.Controllers.SubmitEvent
             return result switch
             {
                 SubmitEventResult.Accepted => Accepted(),
+                SubmitEventResult.DailyRateLimitHit => Problem(
+                    statusCode: StatusCodes.Status429TooManyRequests,
+                    detail: "You hit your daily limit. Please try again tommorow."
+                ),
+                SubmitEventResult.MonthlyRateLimitHit => Problem(
+                    statusCode: StatusCodes.Status429TooManyRequests,
+                    detail: "You hit your monthly limit. Please retry after the month has past."
+                ),
+                SubmitEventResult.PendingDeliveriesLimit => Problem(
+                    statusCode: StatusCodes.Status429TooManyRequests,
+                    detail: "You have past the limit of pending deliveries your account can handle. Make sure your deliveries are successful before attempting again"
+                ),
                 SubmitEventResult.NoMatchingDestinations => Problem(
                     statusCode: StatusCodes.Status422UnprocessableEntity,
                     title: "No matching destinations",

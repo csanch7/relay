@@ -12,7 +12,11 @@ namespace Relay.Controllers.SubmitEvent
     {
         Accepted,
         IdempotencyConflict,
-        NoMatchingDestinations
+        NoMatchingDestinations,
+        DailyRateLimitHit,
+        MonthlyRateLimitHit,
+        PendingDeliveriesLimit
+
     }
 
     public class SubmitEventLogic(RelayDbContext db, SecretGenerator secretGenerator, WebhookPublishSignal publishSignal)
@@ -77,10 +81,48 @@ namespace Relay.Controllers.SubmitEvent
                 .Select(destination => destination.Id)
                 .ToArrayAsync(cancellationToken);
 
-            if (destinationIds.Length == 0)
+
+            var user = await db.Users.Where(u => u.Id == ownerId).FirstOrDefaultAsync(cancellationToken: cancellationToken);
+
+            if (user is null || destinationIds.Length == 0)
             {
                 return SubmitEventResult.NoMatchingDestinations;
             }
+
+            var today = DateTime.UtcNow.Date;
+            var monthStart = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            if (user.DailyResetTime.Date < today)
+            {
+                user.DailyWebhookDeliveries = 0;
+                user.DailyResetTime = today;
+            }
+
+            if (user.MonthlyResetTime.Date < monthStart)
+            {
+                user.MonthlyWebhookDeliveries = 0;
+                user.MonthlyResetTime = monthStart;
+            }
+
+            if (destinationIds.Length + user.DailyWebhookDeliveries > (int)BasicTierLimits.WebhookDeliveriesPerDay)
+            {
+                return SubmitEventResult.DailyRateLimitHit;
+            }
+
+            if (destinationIds.Length + user.MonthlyWebhookDeliveries > (int)BasicTierLimits.WebhookDeliveriesPerMonth)
+            {
+                return SubmitEventResult.MonthlyRateLimitHit;
+            }
+
+            var pendingCount = await db.Deliveries.CountAsync(del => del.Status == DeliveryStatus.InProgress && del.UserId == ownerId, cancellationToken: cancellationToken);
+
+            if (destinationIds.Length + pendingCount > (int)BasicTierLimits.PendingDeliveries)
+            {
+                return SubmitEventResult.PendingDeliveriesLimit;
+            }
+
+            user.DailyWebhookDeliveries += destinationIds.Length;
+            user.MonthlyWebhookDeliveries += destinationIds.Length;
 
             var createdAt = DateTime.Now;
             db.Deliveries.AddRange(destinationIds.Select(destinationId => new WebhookDelivery

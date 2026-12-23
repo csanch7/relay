@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Relay.Data;
+using Relay.Data.Enums;
 using Relay.Data.Models;
 using Relay.Middleware;
 
@@ -14,6 +16,13 @@ namespace Relay.Controllers.CreateDestination
 
             try
             {
+
+                var destCount = await db.Destinations.CountAsync(d => d.UserId == userId, cancellationToken: cancellationToken);
+
+                if (destCount >= (int)BasicTierLimits.ActiveDestinations)
+                {
+                    throw new Exception("You have hit the active destination limit. Please remove one to add another.");
+                }
 
                 string signingSecret = new SecretGenerator().GenerateSigningSecret();
                 var protector = protectionProvider.CreateProtector("Relay.DestinationSigningSecret");

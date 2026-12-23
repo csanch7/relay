@@ -15,7 +15,7 @@ namespace Relay.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Relay.Data.Models.DeliveryAttempt", b =>
                 {
@@ -100,10 +100,22 @@ namespace Relay.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime>("DailyResetTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DailyWebhookDeliveries")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .UseCollation("NOCASE");
+
+                    b.Property<DateTime>("MonthlyResetTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MonthlyWebhookDeliveries")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()

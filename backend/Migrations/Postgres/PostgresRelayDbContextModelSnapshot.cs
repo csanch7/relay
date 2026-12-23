@@ -125,9 +125,21 @@ namespace Relay.Migrations.Postgres
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime>("DailyResetTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DailyWebhookDeliveries")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasColumnType("citext");
+
+                    b.Property<DateTime>("MonthlyResetTime")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MonthlyWebhookDeliveries")
+                        .HasColumnType("integer");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
