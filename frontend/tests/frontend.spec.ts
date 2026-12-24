@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import {
   newAccountEmail,
   password,
+  seedDestinationCopies,
   sendEvent,
   submitEvent,
   test,
@@ -233,7 +234,7 @@ test('searches and filters delivery history and resets pagination', async ({
     page.getByRole('heading', { name: 'Deliveries', exact: true }),
   ).toBeVisible()
 
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 4; i++) {
     expect(
       (
         await page.request.post('/api/destinations', {
@@ -253,7 +254,9 @@ test('searches and filters delivery history and resets pagination', async ({
     ).ok(),
   ).toBe(true)
   relay.sqs.webhookStatuses.push(...Array<number>(16).fill(400))
-  await submitEvent(request, apiKey, 'order.created')
+  for (let i = 0; i < 4; i++) {
+    await submitEvent(request, apiKey, 'order.created')
+  }
   await expect
     .poll(() => relay.sqs.deleted.length, { timeout: 20_000 })
     .toBe(16)
@@ -464,12 +467,19 @@ test('paginates destinations and returns to the previous page after archiving th
     page.getByRole('heading', { name: 'Destinations', exact: true }),
   ).toBeVisible()
 
-  for (let i = 0; i < 16; i++) {
-    const created = await page.request.post('/api/destinations', {
-      data: { url: relay.sqs.webhookUrl, eventType: `order.created.${i}` },
-    })
-    expect(created.ok()).toBe(true)
-  }
+  const created = await page.request.post('/api/destinations', {
+    data: { url: relay.sqs.webhookUrl, eventType: 'order.created.0' },
+  })
+  expect(created.ok()).toBe(true)
+  const { id } = await created.json()
+  seedDestinationCopies(
+    relay,
+    id,
+    Array.from({ length: 15 }, (_, i) => ({
+      url: relay.sqs.webhookUrl,
+      eventType: `order.created.${i + 1}`,
+    })),
+  )
   const firstBatch = await page.request.get('/api/destinations')
   expect(await firstBatch.json()).toHaveLength(16)
   await page.reload()
@@ -522,18 +532,22 @@ test('paginates signed destinations and preserves access to signing secrets', as
   await signIn(page, email)
   await expect(page.getByRole('heading', { name: 'Endpoints' })).toBeVisible()
 
-  for (let i = 0; i < 17; i++) {
-    const created = await page.request.post('/api/destinations', {
-      data: {
-        url:
-          i === 0
-            ? `${relay.sqs.webhookUrl}?target=receipt`
-            : relay.sqs.webhookUrl,
-        eventType: `order.created.${i}`,
-      },
-    })
-    expect(created.ok()).toBe(true)
-  }
+  const created = await page.request.post('/api/destinations', {
+    data: {
+      url: `${relay.sqs.webhookUrl}?target=receipt`,
+      eventType: 'order.created.0',
+    },
+  })
+  expect(created.ok()).toBe(true)
+  const { id } = await created.json()
+  seedDestinationCopies(
+    relay,
+    id,
+    Array.from({ length: 16 }, (_, i) => ({
+      url: relay.sqs.webhookUrl,
+      eventType: `order.created.${i + 1}`,
+    })),
+  )
   const firstBatch = await page.request.get('/api/destinations')
   expect(await firstBatch.json()).toHaveLength(16)
   await page.reload()

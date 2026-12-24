@@ -38,7 +38,7 @@ namespace Relay.Controllers.SubmitEvent
             string idempotencyKey,
             CancellationToken cancellationToken)
         {
-            var strategy = db.CreateEventSubmissionExecutionStrategy();
+            var strategy = db.CreateSerializableExecutionStrategy();
             var result = await strategy.ExecuteAsync(
                 token => SubmitEventOnceAsync(request, ownerId, idempotencyKey, token),
                 cancellationToken);
@@ -80,49 +80,22 @@ namespace Relay.Controllers.SubmitEvent
                     destination.EventType == request.Type && destination.IsActive && destination.ArchivedAtUtc == null)
                 .Select(destination => destination.Id)
                 .ToArrayAsync(cancellationToken);
-
-
-            var user = await db.Users.Where(u => u.Id == ownerId).FirstOrDefaultAsync(cancellationToken: cancellationToken);
-
-            if (user is null || destinationIds.Length == 0)
+            if (destinationIds.Length == 0)
             {
                 return SubmitEventResult.NoMatchingDestinations;
             }
 
-            var today = DateTime.UtcNow.Date;
-            var monthStart = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-
-            if (user.DailyResetTime.Date < today)
+            var quota = await DeliveryQuota.ReserveAsync(db, ownerId, destinationIds.Length, cancellationToken);
+            if (quota != DeliveryQuotaResult.Accepted)
             {
-                user.DailyWebhookDeliveries = 0;
-                user.DailyResetTime = today;
+                return quota switch
+                {
+                    DeliveryQuotaResult.DailyLimitHit => SubmitEventResult.DailyRateLimitHit,
+                    DeliveryQuotaResult.MonthlyLimitHit => SubmitEventResult.MonthlyRateLimitHit,
+                    DeliveryQuotaResult.PendingLimitHit => SubmitEventResult.PendingDeliveriesLimit,
+                    _ => SubmitEventResult.NoMatchingDestinations
+                };
             }
-
-            if (user.MonthlyResetTime.Date < monthStart)
-            {
-                user.MonthlyWebhookDeliveries = 0;
-                user.MonthlyResetTime = monthStart;
-            }
-
-            if (destinationIds.Length + user.DailyWebhookDeliveries > (int)BasicTierLimits.WebhookDeliveriesPerDay)
-            {
-                return SubmitEventResult.DailyRateLimitHit;
-            }
-
-            if (destinationIds.Length + user.MonthlyWebhookDeliveries > (int)BasicTierLimits.WebhookDeliveriesPerMonth)
-            {
-                return SubmitEventResult.MonthlyRateLimitHit;
-            }
-
-            var pendingCount = await db.Deliveries.CountAsync(del => del.Status == DeliveryStatus.InProgress && del.UserId == ownerId, cancellationToken: cancellationToken);
-
-            if (destinationIds.Length + pendingCount > (int)BasicTierLimits.PendingDeliveries)
-            {
-                return SubmitEventResult.PendingDeliveriesLimit;
-            }
-
-            user.DailyWebhookDeliveries += destinationIds.Length;
-            user.MonthlyWebhookDeliveries += destinationIds.Length;
 
             var createdAt = DateTime.Now;
             db.Deliveries.AddRange(destinationIds.Select(destinationId => new WebhookDelivery

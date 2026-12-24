@@ -12,8 +12,8 @@ namespace Relay.Data
     {
         public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
-        public override IExecutionStrategy CreateEventSubmissionExecutionStrategy()
-            => new EventSubmissionExecutionStrategy(this);
+        public override IExecutionStrategy CreateSerializableExecutionStrategy()
+            => new SerializableExecutionStrategy(this);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -29,7 +29,7 @@ namespace Relay.Data
             deliveries.Property(delivery => delivery.DeliveredAt).HasConversion(utcTimestamp);
         }
 
-        private sealed class EventSubmissionExecutionStrategy(PostgresRelayDbContext db)
+        private sealed class SerializableExecutionStrategy(PostgresRelayDbContext db)
             : ExecutionStrategy(db, maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(1))
         {
             protected override bool ShouldRetryOn(Exception exception)

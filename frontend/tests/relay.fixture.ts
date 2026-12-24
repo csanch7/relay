@@ -174,6 +174,28 @@ export function newAccountEmail() {
   return `relay-${randomUUID()}@example.test`
 }
 
+// Model accounts created before the destination quota existed for pagination tests.
+export function seedDestinationCopies(
+  relay: RelayFixture,
+  sourceId: string,
+  destinations: { url: string; eventType: string }[],
+) {
+  const insert = relay.db.prepare(
+    'INSERT INTO Destinations (Id, UserId, Url, EventType, EncryptedSigningSecret, IsActive) ' +
+      'SELECT ?, UserId, ?, ?, EncryptedSigningSecret, IsActive FROM Destinations WHERE Id = ?',
+  )
+  for (const destination of destinations) {
+    expect(
+      insert.run(
+        randomUUID().toUpperCase(),
+        destination.url,
+        destination.eventType,
+        sourceId.toUpperCase(),
+      ).changes,
+    ).toBe(1)
+  }
+}
+
 export function sendEvent(
   request: APIRequestContext,
   apiKey: string,

@@ -171,13 +171,22 @@ export function useDeliveryReplay(
         error: false,
       })
     } catch (error) {
-      const conflict = isAxiosError(error) && error.response?.status === 409
+      const response = isAxiosError<{ detail?: string }>(error)
+        ? error.response
+        : undefined
+      const conflict = response?.status === 409
+      const quotaMessage =
+        response?.status === 429
+          ? (response.data?.detail ?? 'Replay limit reached. Try again later.')
+          : undefined
       setFeedback({
         deliveryId: delivery.id,
         section,
-        message: conflict
-          ? 'This delivery can no longer be replayed. Refresh to check its status.'
-          : `Could not confirm replay for ${delivery.eventType}. Refresh to check its status before trying again.`,
+        message:
+          quotaMessage ??
+          (conflict
+            ? 'This delivery can no longer be replayed. Refresh to check its status.'
+            : `Could not confirm replay for ${delivery.eventType}. Refresh to check its status before trying again.`),
         error: true,
       })
     } finally {

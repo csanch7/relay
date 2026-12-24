@@ -17,7 +17,7 @@ namespace Relay.Data
         public DbSet<Destination> Destinations => Set<Destination>();
         public DbSet<DeliveryAttempt> DeliveryAttempts => Set<DeliveryAttempt>();
 
-        public virtual IExecutionStrategy CreateEventSubmissionExecutionStrategy()
+        public virtual IExecutionStrategy CreateSerializableExecutionStrategy()
             => Database.CreateExecutionStrategy();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

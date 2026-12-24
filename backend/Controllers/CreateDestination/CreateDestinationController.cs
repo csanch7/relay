@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
-using Amazon.SQS.Model;
+using Relay.Data.Enums;
 
 namespace Relay.Controllers.CreateDestination
 {
@@ -14,6 +14,7 @@ namespace Relay.Controllers.CreateDestination
         [HttpPost("destinations")]
         [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(CreateDestinationResponseDTO))]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<CreateDestinationResponseDTO>> CreateDestination(
             [FromBody] CreateDestinationRequestDTO request,
@@ -41,7 +42,11 @@ namespace Relay.Controllers.CreateDestination
                     return ValidationProblem(ModelState);
                 }
 
-                return Ok(await createDestinationLogic.CreateDestination(request, userId, cancellationToken));
+                var destination = await createDestinationLogic.CreateDestination(request, userId, cancellationToken);
+                return destination is null
+                    ? Problem(statusCode: StatusCodes.Status429TooManyRequests,
+                        detail: $"You have reached your limit of {(int)BasicTierLimits.ActiveDestinations} saved destinations. Archive one before adding another.")
+                    : Ok(destination);
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {

@@ -177,6 +177,15 @@ function DestinationsPage() {
       setUrl('')
       setEventType('')
     } catch (error) {
+      if (
+        isAxiosError<{ detail?: string }>(error) &&
+        error.response?.status === 429
+      ) {
+        setFormError(
+          error.response.data?.detail ?? 'Destination limit reached.',
+        )
+        return
+      }
       const validationErrors = isAxiosError<{
         errors?: { url?: string[]; eventType?: string[] }
       }>(error)

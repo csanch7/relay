@@ -1,0 +1,11 @@
+{
+  "name": "relay-delivery-retention",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

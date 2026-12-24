@@ -10,6 +10,7 @@ import type { CreateDestinationResponse } from '../src/api/contracts'
 import {
   newAccountEmail,
   password,
+  seedDestinationCopies,
   sendEvent,
   submitEvent,
   test as base,
@@ -154,6 +155,41 @@ async function addDestination(
   expect(response.status()).toBe(200)
   return (await response.json()) as CreateDestinationResponse
 }
+
+async function verifyDestinationQuota(request: APIRequestContext, url: string) {
+  await registerAndSignIn(request)
+  const first = await addDestination(request, url)
+  for (let i = 0; i < 3; i++) {
+    await addDestination(request, url)
+  }
+
+  const create = () =>
+    request.post('/api/destinations', { data: { url, eventType } })
+  const simultaneous = await Promise.all([create(), create()])
+  expect(simultaneous.map((response) => response.status()).sort()).toEqual([
+    200, 429,
+  ])
+  const rejected = simultaneous.find((response) => response.status() === 429)!
+  expect((await rejected.json()).detail).toContain('5 saved destinations')
+  expect(await (await request.get('/api/destinations')).json()).toHaveLength(5)
+
+  expect(
+    (await request.post(`/api/destinations/${first.id}/toggle`)).status(),
+  ).toBe(200)
+  expect((await create()).status()).toBe(429)
+  expect((await request.delete(`/api/destinations/${first.id}`)).status()).toBe(
+    200,
+  )
+  expect((await create()).status()).toBe(200)
+  expect(await (await request.get('/api/destinations')).json()).toHaveLength(5)
+}
+
+base(
+  'enforces the saved destination quota and frees archived slots',
+  async ({ request, relay }) => {
+    await verifyDestinationQuota(request, relay.sqs.webhookUrl)
+  },
+)
 
 base(
   'searches destinations by URL and event type',
@@ -823,6 +859,88 @@ base.describe('PostgreSQL idempotency', () => {
   )
 })
 
+base.describe('PostgreSQL quota enforcement', () => {
+  base.use({ postgresDatabaseUrl: process.env.RELAY_TEST_POSTGRES_URL })
+  base.skip(
+    !process.env.RELAY_TEST_POSTGRES_URL,
+    'Requires a PostgreSQL test database',
+  )
+
+  base(
+    'rejects concurrent destination creation beyond the account limit',
+    async ({ request, relayApp }) => {
+      await verifyDestinationQuota(request, relayApp.sqs.webhookUrl)
+    },
+  )
+})
+
+test('charges manual replays against delivery quotas', async ({
+  request,
+  relay,
+  subscription,
+}) => {
+  relay.sqs.webhookStatuses.push(400)
+  const key = await submitEvent(request, subscription.apiKey, eventType)
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
+  const failed = relay.delivery(key)
+  const replay = () => request.post(`/api/deliveries/${failed.id}/replay`)
+  const setUsage = relay.db.prepare(
+    'UPDATE Users SET DailyWebhookDeliveries = ?, MonthlyWebhookDeliveries = ?',
+  )
+  const usage = () =>
+    relay.db
+      .prepare(
+        'SELECT DailyWebhookDeliveries AS daily, MonthlyWebhookDeliveries AS monthly FROM Users',
+      )
+      .get()
+
+  setUsage.run(200, 1)
+  const dailyLimit = await replay()
+  expect(dailyLimit.status()).toBe(429)
+  expect((await dailyLimit.json()).detail).toContain('daily delivery limit')
+  expect(usage()).toMatchObject({ daily: 200, monthly: 1 })
+
+  setUsage.run(1, 5000)
+  const monthlyLimit = await replay()
+  expect(monthlyLimit.status()).toBe(429)
+  expect((await monthlyLimit.json()).detail).toContain('monthly delivery limit')
+  expect(usage()).toMatchObject({ daily: 1, monthly: 5000 })
+  expect(relay.delivery(key)).toMatchObject({
+    status: DeliveryStatusCode.Failed,
+    run: 0,
+  })
+
+  setUsage.run(199, 4999)
+  const seedPending = relay.db.prepare(
+    'INSERT INTO Deliveries (Id, UserId, IdempotencyKey, EventType, Payload, CreatedAt, DestinationId, Status, PublishState, DeliveryRun, AttemptInFlight, TotalAttempts, AttemptsInCurrentRun) ' +
+      'SELECT ?, UserId, ?, EventType, Payload, CreatedAt, DestinationId, 2, 0, 0, 0, 0, 0 FROM Deliveries WHERE Id = ?',
+  )
+  for (let i = 0; i < 100; i++) {
+    seedPending.run(
+      randomUUID().toUpperCase(),
+      `pending-${i}`,
+      failed.id.toUpperCase(),
+    )
+  }
+  const pendingLimit = await replay()
+  expect(pendingLimit.status()).toBe(429)
+  expect((await pendingLimit.json()).detail).toContain('pending delivery limit')
+  expect(usage()).toMatchObject({ daily: 199, monthly: 4999 })
+  relay.db.exec("DELETE FROM Deliveries WHERE IdempotencyKey LIKE 'pending-%'")
+
+  relay.sqs.webhookStatuses.push(204)
+  const simultaneous = await Promise.all([replay(), replay()])
+  expect(simultaneous.map((response) => response.status()).sort()).toEqual([
+    202, 409,
+  ])
+  expect(usage()).toMatchObject({ daily: 200, monthly: 5000 })
+  await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(2)
+  expect(relay.delivery(key)).toMatchObject({
+    status: DeliveryStatusCode.Delivered,
+    run: 1,
+  })
+})
+
 test('rejects anonymous access and keeps deliveries and destinations scoped to their owner', async ({
   playwright,
   request,
@@ -917,9 +1035,14 @@ test('paginates deliveries with identical creation timestamps', async ({
   relay,
   subscription,
 }) => {
-  for (let i = 0; i < 16; i++) {
-    await addDestination(request, relay.sqs.webhookUrl)
-  }
+  seedDestinationCopies(
+    relay,
+    subscription.destination.id,
+    Array.from({ length: 16 }, () => ({
+      url: relay.sqs.webhookUrl,
+      eventType,
+    })),
+  )
   relay.sqs.webhookStatuses.push(...Array<number>(17).fill(400))
   await submitEvent(request, subscription.apiKey, eventType)
 

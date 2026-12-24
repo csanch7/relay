@@ -56,6 +56,16 @@ The Blueprint uses `/healthz` for its HTTP health check. The endpoint checks tha
 
 Relay limits registration and login attempts by IP, applies an account cooldown after repeated failed logins, and limits event submission, replay, and API key rotation by account. A rate-limited request returns `429 Too Many Requests` with `Retry-After` in seconds. Limits are held in memory per running instance and reset on restart.
 
+Each account can save five unarchived destinations, create 200 deliveries per UTC day and 5,000 per UTC calendar month, and have up to 100 pending deliveries. A new event consumes one delivery per matching destination, and an accepted manual replay consumes one delivery. Automatic retries and matching idempotent submissions do not consume additional delivery quota. Quota failures return `429 Too Many Requests` with an explanation.
+
+## Delivery retention
+
+The production Neon Function `deliveryretention` runs at 03:00 UTC daily. It deletes delivered or failed deliveries created more than seven days before the scheduled run. If any delivery for the same account and idempotency key is still in progress, the function keeps the entire group. Delivery attempts are deleted with their parent deliveries.
+
+Idempotency keys remain valid for at least seven days. Once cleanup removes the last delivery for a key, submitting that key again can create new deliveries.
+
+The function source is in [neon/delivery-retention](neon/delivery-retention/). To update it, install dependencies with `npm ci --prefix neon/delivery-retention`, then run `neon functions deploy deliveryretention --src ./neon/delivery-retention --project-id "$NEON_PROJECT_ID" --branch "$NEON_BRANCH_ID"`. The `delivery-retention-nightly` trigger uses `0 3 * * *` and calls `/`. Check its status and next run in the Neon Console under **Functions → Manage Triggers**.
+
 ## Send an example event
 
 Relay delivers to public HTTPS endpoints. It checks resolved addresses when opening each outbound connection and records redirect responses as failed attempts. Development can explicitly allow local destinations with `Webhooks__AllowLocalDestinations=true`.

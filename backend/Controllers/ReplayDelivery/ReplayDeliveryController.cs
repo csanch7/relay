@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Relay.Data;
 using Relay.Middleware;
 
 namespace Relay.Controllers.ReplayDelivery
@@ -31,6 +32,12 @@ namespace Relay.Controllers.ReplayDelivery
             {
                 ReplayResult.Accepted => Accepted(),
                 ReplayResult.NotFound => NotFound(),
+                ReplayResult.DailyLimitHit => Problem(statusCode: StatusCodes.Status429TooManyRequests,
+                    detail: DeliveryQuota.DailyLimitMessage),
+                ReplayResult.MonthlyLimitHit => Problem(statusCode: StatusCodes.Status429TooManyRequests,
+                    detail: DeliveryQuota.MonthlyLimitMessage),
+                ReplayResult.PendingLimitHit => Problem(statusCode: StatusCodes.Status429TooManyRequests,
+                    detail: DeliveryQuota.PendingLimitMessage),
                 _ => Conflict()
             };
         }

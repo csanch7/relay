@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Relay.Data;
 using Relay.Middleware;
 using System.Net.Http.Headers;
 using System.Text;
@@ -84,15 +85,15 @@ namespace Relay.Controllers.SubmitEvent
                 SubmitEventResult.Accepted => Accepted(),
                 SubmitEventResult.DailyRateLimitHit => Problem(
                     statusCode: StatusCodes.Status429TooManyRequests,
-                    detail: "You hit your daily limit. Please try again tommorow."
+                    detail: DeliveryQuota.DailyLimitMessage
                 ),
                 SubmitEventResult.MonthlyRateLimitHit => Problem(
                     statusCode: StatusCodes.Status429TooManyRequests,
-                    detail: "You hit your monthly limit. Please retry after the month has past."
+                    detail: DeliveryQuota.MonthlyLimitMessage
                 ),
                 SubmitEventResult.PendingDeliveriesLimit => Problem(
                     statusCode: StatusCodes.Status429TooManyRequests,
-                    detail: "You have past the limit of pending deliveries your account can handle. Make sure your deliveries are successful before attempting again"
+                    detail: DeliveryQuota.PendingLimitMessage
                 ),
                 SubmitEventResult.NoMatchingDestinations => Problem(
                     statusCode: StatusCodes.Status422UnprocessableEntity,

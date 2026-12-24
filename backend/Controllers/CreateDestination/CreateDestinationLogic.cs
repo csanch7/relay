@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Relay.Data;
@@ -9,52 +10,53 @@ namespace Relay.Controllers.CreateDestination
 {
     public class CreateDestinationLogic(RelayDbContext db, IDataProtectionProvider protectionProvider)
     {
-        public virtual async Task<CreateDestinationResponseDTO> CreateDestination(
+        public virtual Task<CreateDestinationResponseDTO?> CreateDestination(
             CreateDestinationRequestDTO request, Guid userId, CancellationToken cancellationToken
         )
         {
+            var strategy = db.CreateSerializableExecutionStrategy();
+            return strategy.ExecuteAsync(
+                token => CreateDestinationOnceAsync(request, userId, token), cancellationToken);
+        }
 
-            try
+        private async Task<CreateDestinationResponseDTO?> CreateDestinationOnceAsync(
+            CreateDestinationRequestDTO request, Guid userId, CancellationToken cancellationToken)
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
+
+            var destinationCount = await db.Destinations.CountAsync(destination =>
+                destination.UserId == userId && destination.ArchivedAtUtc == null, cancellationToken);
+            if (destinationCount >= (int)BasicTierLimits.ActiveDestinations)
             {
-
-                var destCount = await db.Destinations.CountAsync(d => d.UserId == userId, cancellationToken: cancellationToken);
-
-                if (destCount >= (int)BasicTierLimits.ActiveDestinations)
-                {
-                    throw new Exception("You have hit the active destination limit. Please remove one to add another.");
-                }
-
-                string signingSecret = new SecretGenerator().GenerateSigningSecret();
-                var protector = protectionProvider.CreateProtector("Relay.DestinationSigningSecret");
-                Destination newDestination = new()
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = userId,
-                    Url = request.Url,
-                    EventType = request.EventType,
-                    EncryptedSigningSecret = protector.Protect(signingSecret),
-                    IsActive = true
-                };
-
-                db.Destinations.Add(newDestination);
-                await db.SaveChangesAsync(cancellationToken);
-
-                return new CreateDestinationResponseDTO
-                {
-                    Id = newDestination.Id,
-                    Url = newDestination.Url,
-                    SigningSecret = signingSecret,
-                    EventType = newDestination.EventType,
-                    IsActive = newDestination.IsActive
-                };
+                return null;
             }
 
-            catch (Exception ex)
+            string signingSecret = new SecretGenerator().GenerateSigningSecret();
+            var protector = protectionProvider.CreateProtector("Relay.DestinationSigningSecret");
+            Destination newDestination = new()
             {
-                Console.WriteLine($"Error: {ex}");
-                throw;
-            }
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Url = request.Url,
+                EventType = request.EventType,
+                EncryptedSigningSecret = protector.Protect(signingSecret),
+                IsActive = true
+            };
 
+            db.Destinations.Add(newDestination);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return new CreateDestinationResponseDTO
+            {
+                Id = newDestination.Id,
+                Url = newDestination.Url,
+                SigningSecret = signingSecret,
+                EventType = newDestination.EventType,
+                IsActive = newDestination.IsActive
+            };
         }
     }
 }
