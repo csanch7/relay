@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import SiteHeader from '../components/SiteHeader'
+import SiteFooter from '../components/SiteFooter'
 import { Skeleton } from '../components/Skeleton'
 import './HomePage.css'
 
@@ -113,6 +114,7 @@ function HomePage() {
           </div>
         </div>
       </main>
+      <SiteFooter />
     </div>
   )
 }

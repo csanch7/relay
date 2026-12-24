@@ -9,6 +9,45 @@
   border-bottom: 1px solid var(--border);
 }
 
+.public-site {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100svh;
+}
+
+.site-footer {
+  padding: 0.65rem 1.25rem 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.site-footer a {
+  color: inherit;
+}
+
+.information-page {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  max-inline-size: 48rem;
+}
+
+.information-section {
+  gap: 0.7rem;
+  scroll-margin-block-start: 1rem;
+}
+
+.information-section a {
+  overflow-wrap: anywhere;
+}
+
 .app-nav,
 .app-nav-brand {
   display: flex;

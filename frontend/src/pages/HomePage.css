@@ -1,6 +1,6 @@
 .home-page {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto 1fr auto;
   min-block-size: 100svh;
   background: var(--workspace-chrome);
   color: var(--ink);

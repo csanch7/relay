@@ -25,6 +25,27 @@ async function openDestinationForm(page: Page, url: string, eventType: string) {
   return dialog
 }
 
+test('makes support and retention information available before signup', async ({
+  page,
+}) => {
+  await page.goto('/register')
+  const footer = page.getByRole('navigation', { name: 'Support and policies' })
+  await footer.getByRole('link', { name: 'Privacy and retention' }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Privacy and retention' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/created more than seven days before the run/),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Relay Support', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Support', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'chris.sanchez0505@gmail.com' }),
+  ).toHaveAttribute('href', 'mailto:chris.sanchez0505@gmail.com')
+})
+
 test('shows live password requirements and prevents invalid registrations', async ({
   page,
 }) => {

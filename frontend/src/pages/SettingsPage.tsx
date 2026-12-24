@@ -114,6 +114,21 @@ function SettingsPage() {
             </Link>
           </header>
         </section>
+
+        <section
+          className="workspace-settings-row"
+          aria-labelledby="support-heading"
+        >
+          <header className="workspace-panel-heading">
+            <div className="settings-panel-description">
+              <h2 id="support-heading">Support</h2>
+              <p>Get help with your account, deliveries, or data.</p>
+            </div>
+            <Link className="button button-secondary" to="/support">
+              Contact support
+            </Link>
+          </header>
+        </section>
       </div>
 
       <ConfirmationDialog
