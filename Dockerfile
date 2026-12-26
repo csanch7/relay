@@ -10,12 +10,13 @@ RUN npm run build
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-COPY backend/Relay.csproj backend/
-RUN dotnet restore backend/Relay.csproj
+COPY backend/Relay.csproj backend/packages.lock.json backend/
+RUN dotnet restore backend/Relay.csproj --locked-mode /p:UseAppHost=false
 
 COPY backend/ backend/
 RUN dotnet publish backend/Relay.csproj \
     --configuration Release \
+    --no-restore \
     --output /app/publish \
     /p:UseAppHost=false
 

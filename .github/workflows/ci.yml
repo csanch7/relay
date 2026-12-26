@@ -37,8 +37,10 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Restore backend dependencies
+        run: dotnet restore Relay.slnx --locked-mode
       - name: Build backend
-        run: dotnet build Relay.sln --configuration Release
+        run: dotnet build Relay.slnx --configuration Release --no-restore
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci

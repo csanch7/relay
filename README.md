@@ -39,7 +39,7 @@ Queue selection is independent of `ENVIRONMENT_TYPE`. Local Compose defaults to 
 Run the Playwright tests locally from the repository root:
 
 ```sh
-dotnet build Relay.sln --configuration Release
+dotnet build Relay.slnx --configuration Release
 npm --prefix frontend ci
 npm --prefix frontend run build
 npm --prefix frontend exec -- playwright install chromium

@@ -64,7 +64,7 @@ export const test = base.extend<{
   ) => {
     if (!existsSync(assembly))
       throw new Error(
-        'Run dotnet build Relay.sln --configuration Release first.',
+        'Run dotnet build Relay.slnx --configuration Release first.',
       )
     const temp = await mkdtemp(join(tmpdir(), 'relay-playwright-'))
     const sqs = new SqsStub()
