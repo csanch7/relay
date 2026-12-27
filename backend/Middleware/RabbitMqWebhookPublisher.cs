@@ -10,12 +10,6 @@ namespace Relay.Middleware
     {
         private IPublisher? _publisher;
         private IEnvironment? _environment;
-
-        public async Task PrepareAsync(CancellationToken cancellationToken)
-        {
-            await GetPublisherAsync(cancellationToken);
-        }
-
         public async Task PublishAsync(WebhookDeliveryMessage message, CancellationToken cancellationToken)
         {
             var publisher = await GetPublisherAsync(cancellationToken);
