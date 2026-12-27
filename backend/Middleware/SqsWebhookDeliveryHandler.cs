@@ -153,21 +153,21 @@ namespace Relay.Middleware
         private async Task<(WebhookDelivery Delivery, Destination Destination)?> BeginAttemptAsync(
             ReceiveMessageResponse receiveMessageResponse, WebhookDeliveryMessage message, CancellationToken stoppingToken)
         {
-            // Archive and attempt admission share SQLite's write lock.
             await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
-            var delivery = await db.Deliveries.FirstOrDefaultAsync(delivery => delivery.Id == message.DeliveryId, stoppingToken);
-            if (delivery is null)
+            var currentRun = WebhookAttemptClaim.PendingRun(db, message);
+            if (!await WebhookAttemptClaim.TryAcquireAsync(currentRun, stoppingToken))
             {
-                await DeleteMessageAsync(receiveMessageResponse, stoppingToken);
+                var stillPending = await currentRun.AnyAsync(stoppingToken);
+                await transaction.CommitAsync(stoppingToken);
+                if (!stillPending)
+                {
+                    await DeleteMessageAsync(receiveMessageResponse, stoppingToken);
+                }
                 return null;
             }
 
-            if (delivery.DeliveryRun != message.DeliveryRun || delivery.Status != DeliveryStatus.InProgress)
-            {
-                await DeleteMessageAsync(receiveMessageResponse, stoppingToken);
-                return null;
-            }
-
+            // Load after claiming so EF tracks the new ownership token for completion.
+            var delivery = await currentRun.SingleAsync(stoppingToken);
             var destination = await db.Destinations.AsNoTracking().FirstOrDefaultAsync(
                 destination => destination.Id == delivery.DestinationId, stoppingToken);
             if (destination is null)
@@ -178,7 +178,7 @@ namespace Relay.Middleware
 
             if (destination.ArchivedAtUtc is not null || delivery.AttemptsInCurrentRun >= MaxAttempts)
             {
-                delivery.AttemptInFlight = false;
+                WebhookAttemptClaim.Clear(delivery);
                 delivery.Status = DeliveryStatus.Failed;
                 if (destination.ArchivedAtUtc is not null)
                 {
@@ -191,8 +191,6 @@ namespace Relay.Middleware
                 return null;
             }
 
-            delivery.AttemptInFlight = true;
-            await db.SaveChangesAsync(stoppingToken);
             await transaction.CommitAsync(stoppingToken);
             return (delivery, destination);
         }
@@ -202,7 +200,8 @@ namespace Relay.Middleware
         {
             // Recheck archival after the HTTP call and before committing any retry.
             await using var transaction = await db.Database.BeginTransactionAsync(stoppingToken);
-            delivery.AttemptInFlight = false;
+            // EF checks the original claim ID on save. A superseded attempt rolls back with its history entry.
+            WebhookAttemptClaim.Clear(delivery);
             TimeSpan? retryDelay = null;
 
             if (delivered)

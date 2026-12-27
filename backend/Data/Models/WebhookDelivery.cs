@@ -18,6 +18,8 @@ namespace Relay.Data.Models
         public PublishState PublishState { get; set; }
         public int DeliveryRun { get; set; }
         public bool AttemptInFlight { get; set; }
+        public Guid? AttemptClaimId { get; set; }
+        public DateTime? AttemptClaimExpiresAtUtc { get; set; }
         public string? FailureReason { get; set; }
         public required int TotalAttempts { get; set; }
         public required int AttemptsInCurrentRun { get; set; }

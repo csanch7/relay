@@ -34,6 +34,7 @@ namespace Relay.Data
                 .IsUnique();
             deliveries.HasIndex(delivery => new { delivery.PublishState, delivery.CreatedAt, delivery.Id });
             deliveries.Property(delivery => delivery.DeliveryRun).IsConcurrencyToken();
+            deliveries.Property(delivery => delivery.AttemptClaimId).IsConcurrencyToken();
             deliveries.Property(delivery => delivery.Payload)
                 .HasConversion(
                     payload => payload.GetRawText(),

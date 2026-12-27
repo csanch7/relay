@@ -667,7 +667,7 @@ test('records retry exhaustion and publishes a new run when replayed', async ({
   ).toEqual([0, 1])
 })
 
-test('leaves a message on the queue after a database failure and processes redelivery', async ({
+test('leaves a message on the queue after a database failure and reclaims it after the lease expires', async ({
   request,
   relay,
   subscription,
@@ -686,6 +686,11 @@ test('leaves a message on the queue after a database failure and processes redel
   expect(relay.outcomes(relay.delivery(eventKey).id)).toEqual([])
 
   relay.db.exec('DROP TRIGGER fail_attempt')
+  relay.db
+    .prepare(
+      'UPDATE Deliveries SET AttemptClaimExpiresAtUtc = ? WHERE IdempotencyKey = ?',
+    )
+    .run('2000-01-01 00:00:00', eventKey)
   relay.sqs.expireVisibility()
   await expect.poll(() => relay.sqs.deleted.length, { timeout: 12_000 }).toBe(1)
   await expect
