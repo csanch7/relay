@@ -14,8 +14,8 @@ namespace Relay.Middleware
     {
         // Allow time for the webhook HTTP request, response preview, and database writes.
         private const int VisibilityTimeoutSeconds = 120;
-        private const int InitialRetryMilliseconds = 1_000;
-        private const int MaximumRetryMilliseconds = 30_000;
+        private const int InitialRetryMilliseconds = 1000;
+        private const int MaximumRetryMilliseconds = 30000;
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
@@ -26,11 +26,19 @@ namespace Relay.Middleware
                 VisibilityTimeout = VisibilityTimeoutSeconds
             };
             var retryMilliseconds = InitialRetryMilliseconds;
+            var deliveries = new List<Task>(2);
 
             try
             {
                 while (!stoppingToken.IsCancellationRequested)
                 {
+                    while (deliveries.Count == 2 || deliveries.Exists(delivery => delivery.IsCompleted))
+                    {
+                        var completed = await Task.WhenAny(deliveries);
+                        deliveries.Remove(completed);
+                        await completed;
+                    }
+
                     ReceiveMessageResponse response;
                     try
                     {
@@ -47,19 +55,26 @@ namespace Relay.Middleware
                     }
 
                     retryMilliseconds = InitialRetryMilliseconds;
-                    if (response.Messages is not { Count: > 0 })
+                    if (response.Messages is { Count: > 0 })
                     {
-                        continue;
+                        deliveries.Add(HandleDeliveryAsync(response, stoppingToken));
                     }
-
-                    await using var scope = scopeFactory.CreateAsyncScope();
-                    var deliveryHandler = scope.ServiceProvider.GetRequiredService<SqsWebhookDeliveryHandler>();
-                    await deliveryHandler.HandleDeliveryAsync(response, stoppingToken);
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
             }
+            finally
+            {
+                await Task.WhenAll(deliveries);
+            }
+        }
+
+        private async Task HandleDeliveryAsync(ReceiveMessageResponse response, CancellationToken stoppingToken)
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var deliveryHandler = scope.ServiceProvider.GetRequiredService<SqsWebhookDeliveryHandler>();
+            await deliveryHandler.HandleDeliveryAsync(response, stoppingToken);
         }
 
         private static bool IsTransientPollFailure(Exception exception)

@@ -704,6 +704,65 @@ test('leaves a message on the queue after a database failure and reclaims it aft
   expect(relay.outcomes(relay.delivery(eventKey).id)).toEqual(['NoContent'])
 })
 
+async function verifyParallelSqsDeliveries(
+  request: APIRequestContext,
+  sqs: import('./sqs-stub').SqsStub,
+) {
+  const apiKey = await registerAndSignIn(request)
+  await addDestination(request, `${sqs.webhookUrl}?speed=slow`, 'test.slow')
+  await addDestination(request, sqs.webhookUrl, 'test.fast')
+  let releaseSlow!: () => void
+  const slowResponse = new Promise<void>((resolve) => {
+    releaseSlow = resolve
+  })
+  sqs.beforeWebhookResponse = async (url) => {
+    if (url.endsWith('?speed=slow')) await slowResponse
+  }
+  sqs.webhookStatuses.push(204, 204)
+
+  try {
+    await submitEvent(request, apiKey, 'test.slow')
+    await expect.poll(() => sqs.webhookRequests.length).toBe(1)
+    const slowMessage = sqs.published[0]
+    sqs.redeliver(slowMessage)
+
+    await submitEvent(request, apiKey, 'test.fast')
+    await expect.poll(() => sqs.deleted.length).toBe(1)
+    expect(sqs.deleted[0].MessageId).toBe(sqs.published[1].MessageId)
+    expect(sqs.webhookRequests).toHaveLength(2)
+  } finally {
+    releaseSlow()
+  }
+
+  await expect.poll(() => sqs.deleted.length).toBe(2)
+  // The other receipt becomes visible again after the original safely completes.
+  sqs.expireVisibility()
+  await expect.poll(() => sqs.deleted.length).toBe(3)
+  expect(sqs.webhookRequests).toHaveLength(2)
+}
+
+base(
+  'delivers to a fast SQS destination while a slow attempt holds its claim',
+  async ({ request, relay }) => {
+    await verifyParallelSqsDeliveries(request, relay.sqs)
+  },
+)
+
+base.describe('PostgreSQL delivery claims', () => {
+  base.use({ postgresDatabaseUrl: process.env.RELAY_TEST_POSTGRES_URL })
+  base.skip(
+    !process.env.RELAY_TEST_POSTGRES_URL,
+    'Requires a PostgreSQL test database',
+  )
+
+  base(
+    'shares two SQS slots without sending an in-flight duplicate',
+    async ({ request, relayApp }) => {
+      await verifyParallelSqsDeliveries(request, relayApp.sqs)
+    },
+  )
+})
+
 test('accepts repeated submissions for the same event and rejects a conflicting idempotency key', async ({
   request,
   relay,

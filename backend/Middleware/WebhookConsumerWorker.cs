@@ -7,6 +7,8 @@ namespace Relay.Middleware
         IServiceScopeFactory scopeFactory,
         ILogger<WebhookConsumerWorker> logger) : BackgroundService
     {
+        private const int ConsumerCount = 2;
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             var settings = ConnectionSettingsBuilder.Create()
@@ -34,15 +36,19 @@ namespace Relay.Middleware
             {
                 var connection = await environment.CreateConnectionAsync(stoppingToken);
                 await connection.Management().Queue(RelayQueue.QueueName).Type(QueueType.QUORUM).DeclareAsync();
-                await connection.ConsumerBuilder()
-                    .Queue(RelayQueue.QueueName)
-                    .MessageHandler(async (context, message) =>
-                    {
-                        await using var scope = scopeFactory.CreateAsyncScope();
-                        var deliveryHandler = scope.ServiceProvider.GetRequiredService<WebhookDeliveryHandler>();
-                        await deliveryHandler.HandleDeliveryAsync(context, message, stoppingToken);
-                    })
-                    .BuildAndStartAsync();
+                for (var index = 0; index < ConsumerCount; index++)
+                {
+                    await connection.ConsumerBuilder()
+                        .Queue(RelayQueue.QueueName)
+                        .InitialCredits(1)
+                        .MessageHandler(async (context, message) =>
+                        {
+                            await using var scope = scopeFactory.CreateAsyncScope();
+                            var deliveryHandler = scope.ServiceProvider.GetRequiredService<WebhookDeliveryHandler>();
+                            await deliveryHandler.HandleDeliveryAsync(context, message, stoppingToken);
+                        })
+                        .BuildAndStartAsync(stoppingToken);
+                }
 
                 await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
             }

@@ -43,6 +43,7 @@ export class SqsStub {
 
   origin = ''
   webhookRedirect: string | undefined
+  beforeWebhookResponse?: (url: string) => Promise<void>
 
   async start() {
     await new Promise<void>((resolve, reject) => {
@@ -87,6 +88,7 @@ export class SqsStub {
     if (request.url?.split('?')[0] === '/webhook') {
       this.webhookRequests.push({ body, rawBody, headers: request.headers })
       const status = this.webhookStatuses.shift() ?? 500
+      await this.beforeWebhookResponse?.(request.url)
       if (status >= 300 && status < 400 && this.webhookRedirect) {
         response.setHeader('Location', this.webhookRedirect)
       }
