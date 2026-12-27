@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { setTimeout } from 'node:timers/promises'
 import type {
   IncomingHttpHeaders,
   IncomingMessage,
@@ -17,6 +18,7 @@ interface SqsRequest {
   MessageBody: string
   ReceiptHandle: string
   VisibilityTimeout: number
+  WaitTimeSeconds?: number
 }
 
 export class SqsStub {
@@ -24,6 +26,7 @@ export class SqsStub {
   readonly deleted: QueueMessage[] = []
   readonly retryDelays: number[] = []
   readonly receiveFailures: ({ status: number; code: string } | null)[] = []
+  readonly receiveWaitTimes: (number | undefined)[] = []
   readonly webhookStatuses: number[] = []
   readonly webhookRequests: {
     body: unknown
@@ -95,6 +98,8 @@ export class SqsStub {
     const action =
       typeof target === 'string' ? target.split('.').at(-1) : undefined
     if (action === 'ReceiveMessage') {
+      const { WaitTimeSeconds } = body as SqsRequest
+      this.receiveWaitTimes.push(WaitTimeSeconds)
       const failure = this.receiveFailures.shift()
       if (failure) {
         response.writeHead(failure.status, {
@@ -108,6 +113,10 @@ export class SqsStub {
           }),
         )
         return
+      }
+      if (this.visible.length === 0 && WaitTimeSeconds !== 0) {
+        // Compress the queue's long-poll window so empty receives remain cheap in tests.
+        await setTimeout(100)
       }
     }
     const result = this.handleSqs(action, body as SqsRequest)

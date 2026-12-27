@@ -440,6 +440,17 @@ const test = base.extend<{
   },
 })
 
+test('uses the queue wait time and polls again immediately after an empty receive', async ({
+  relay,
+}) => {
+  await expect
+    .poll(() => relay.sqs.receiveWaitTimes.length, { timeout: 2_000 })
+    .toBeGreaterThanOrEqual(2)
+  expect(relay.sqs.receiveWaitTimes.every((value) => value === undefined)).toBe(
+    true,
+  )
+})
+
 test('drains a backlog without waiting between successful SQS polls', async ({
   request,
   relay,

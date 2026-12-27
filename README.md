@@ -34,6 +34,8 @@ Set `RELAY_QUEUE_PROVIDER=sqs`, `RELAY_SQS_QUEUE_URL` to the main queue URL, and
 
 Queue selection is independent of `ENVIRONMENT_TYPE`. Local Compose defaults to RabbitMQ. In SQS mode, Relay publishes pending deliveries to SQS and polls the queue to deliver webhooks. Grant the IAM identity `sqs:SendMessage`, `sqs:ReceiveMessage`, `sqs:DeleteMessage`, and `sqs:ChangeMessageVisibility` on the main queue.
 
+Set **Receive message wait time** (`ReceiveMessageWaitTimeSeconds`) to **20 seconds** on the delivery queue. Relay uses the queue's long-poll setting and starts another receive when an empty poll returns.
+
 ## Tests and deployment
 
 Run the Playwright tests locally from the repository root:

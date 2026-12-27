@@ -23,8 +23,7 @@ namespace Relay.Middleware
             {
                 MaxNumberOfMessages = 1,
                 QueueUrl = settings.QueueUrl,
-                VisibilityTimeout = VisibilityTimeoutSeconds,
-                WaitTimeSeconds = 0
+                VisibilityTimeout = VisibilityTimeoutSeconds
             };
             var retryMilliseconds = InitialRetryMilliseconds;
 
@@ -50,7 +49,6 @@ namespace Relay.Middleware
                     retryMilliseconds = InitialRetryMilliseconds;
                     if (response.Messages is not { Count: > 0 })
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
                         continue;
                     }
 
