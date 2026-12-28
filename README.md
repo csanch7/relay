@@ -60,6 +60,18 @@ Relay limits registration and login attempts by IP, applies an account cooldown 
 
 Each account can save five unarchived destinations, create 200 deliveries per UTC day and 5,000 per UTC calendar month, and have up to 100 pending deliveries. A new event consumes one delivery per matching destination, and an accepted manual replay consumes one delivery. Automatic retries and matching idempotent submissions do not consume additional delivery quota. Quota failures return `429 Too Many Requests` with an explanation.
 
+## Benchmark the queues
+
+Run the benchmark with Node.js 24, the .NET 10 SDK, Docker, and AWS CLI v2. Use AWS credentials that can create and delete a temporary SQS queue and send, receive, delete, and change visibility on its messages.
+
+```sh
+AWS_PROFILE=relay-sqs AWS_REGION=us-east-2 node scripts/benchmark-queues.mjs
+```
+
+The script runs the same Release build against real SQS with 20-second long polling and a local RabbitMQ container. It uses disposable PostgreSQL databases, a local webhook receiver, and Relay's normal rate limits and quotas. It measures 15 idle pickups, three 48-event bursts across four accounts, and three pairs of requests where one webhook takes 12 seconds to respond. Pickup is measured from the start of the HTTP submission to receipt of the webhook body. Burst drain time starts when the script begins submitting the burst. The JSON report includes `429` and duplicate webhook counts. SQS results include the network trip to AWS.
+
+For a 3,000-delivery RabbitMQ benchmark, run `node scripts/benchmark-queues.mjs --rabbitmq-3000`. This mode uses 15 accounts with one destination each. It runs 20 waves of 150 submissions with all 15 accounts submitting in parallel, each scheduling 10 submissions 75 ms apart, and about 10 seconds between wave starts. It keeps listening for duplicate receipts for 10 seconds after the last delivery. This mode runs entirely locally and requires no AWS CLI or credentials.
+
 ## Delivery retention
 
 The production Neon Function `deliveryretention` runs at 03:00 UTC daily. It deletes delivered or failed deliveries created more than seven days before the scheduled run. If any delivery for the same account and idempotency key is still in progress, the function keeps the entire group. Delivery attempts are deleted with their parent deliveries.
