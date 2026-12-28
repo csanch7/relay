@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Relay.Data;
@@ -14,7 +13,7 @@ namespace Relay.Controllers.CreateDestination
             CreateDestinationRequestDTO request, Guid userId, CancellationToken cancellationToken
         )
         {
-            var strategy = db.CreateSerializableExecutionStrategy();
+            var strategy = db.CreateAccountExecutionStrategy();
             return strategy.ExecuteAsync(
                 token => CreateDestinationOnceAsync(request, userId, token), cancellationToken);
         }
@@ -23,8 +22,7 @@ namespace Relay.Controllers.CreateDestination
             CreateDestinationRequestDTO request, Guid userId, CancellationToken cancellationToken)
         {
             db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, cancellationToken);
+            await using var transaction = await db.BeginAccountTransactionAsync(userId, cancellationToken);
 
             var destinationCount = await db.Destinations.CountAsync(destination =>
                 destination.UserId == userId && destination.ArchivedAtUtc == null, cancellationToken);

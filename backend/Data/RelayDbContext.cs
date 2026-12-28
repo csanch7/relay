@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -17,8 +18,11 @@ namespace Relay.Data
         public DbSet<Destination> Destinations => Set<Destination>();
         public DbSet<DeliveryAttempt> DeliveryAttempts => Set<DeliveryAttempt>();
 
-        public virtual IExecutionStrategy CreateSerializableExecutionStrategy()
+        public virtual IExecutionStrategy CreateAccountExecutionStrategy()
             => Database.CreateExecutionStrategy();
+
+        public virtual Task<IDbContextTransaction> BeginAccountTransactionAsync(Guid userId, CancellationToken cancellationToken)
+            => Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

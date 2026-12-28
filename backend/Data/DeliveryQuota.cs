@@ -14,7 +14,7 @@ namespace Relay.Data
 
     public static class DeliveryQuota
     {
-        // The caller saves the reservation and its deliveries in one serializable transaction.
+        // The caller holds the account transaction and saves the reservation and its deliveries together.
         public static async Task<DeliveryQuotaResult> ReserveAsync(
             RelayDbContext db, Guid userId, int deliveryCount, CancellationToken cancellationToken)
         {

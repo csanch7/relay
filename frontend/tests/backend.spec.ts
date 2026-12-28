@@ -947,6 +947,48 @@ base.describe('PostgreSQL quota enforcement', () => {
       await verifyDestinationQuota(request, relayApp.sqs.webhookUrl)
     },
   )
+
+  base(
+    'only accepts one concurrent submission when one event fits the daily quota',
+    async ({ request, relayApp }) => {
+      const apiKey = await registerAndSignIn(request)
+      for (let i = 0; i < 5; i++) {
+        await addDestination(request, relayApp.sqs.webhookUrl)
+      }
+      relayApp.sqs.webhookStatuses.push(...Array(200).fill(204))
+
+      for (let batch = 0; batch < 3; batch++) {
+        if (batch > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 13_100))
+        }
+        const submitted = await Promise.all(
+          Array.from({ length: 13 }, () =>
+            sendEvent(request, apiKey, eventType, randomUUID()),
+          ),
+        )
+        expect(submitted.map((response) => response.status())).toEqual(
+          Array(13).fill(202),
+        )
+        await expect
+          .poll(() => relayApp.sqs.deleted.length, { timeout: 12_000 })
+          .toBe((batch + 1) * 65)
+      }
+
+      const submitted = await Promise.all([
+        sendEvent(request, apiKey, eventType, randomUUID()),
+        sendEvent(request, apiKey, eventType, randomUUID()),
+      ])
+      expect(submitted.map((response) => response.status()).sort()).toEqual([
+        202, 429,
+      ])
+      const rejected = submitted.find((response) => response.status() === 429)!
+      expect((await rejected.json()).detail).toContain('daily delivery limit')
+      await expect
+        .poll(() => relayApp.sqs.deleted.length, { timeout: 12_000 })
+        .toBe(200)
+      expect(relayApp.sqs.webhookRequests).toHaveLength(200)
+    },
+  )
 })
 
 test('charges manual replays against delivery quotas', async ({

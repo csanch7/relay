@@ -14,7 +14,7 @@ namespace Relay.Controllers.UpdateDestinationActivity
             try
             {
  
-                await using var transaction = await db.Database.BeginTransactionAsync();
+                await using var transaction = await db.BeginAccountTransactionAsync(userId, CancellationToken.None);
                 var destination = await db.Destinations.FirstOrDefaultAsync(destination =>
                     destination.Id == destinationId && destination.UserId == userId && destination.ArchivedAtUtc == null);
 

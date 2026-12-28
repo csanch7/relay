@@ -1,4 +1,3 @@
-using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Relay.Data;
 using Relay.Data.Enums;
@@ -21,7 +20,7 @@ namespace Relay.Controllers.ReplayDelivery
         public async Task<ReplayResult> ReplayDeliveryAsync(
             Guid userId, Guid deliveryId, CancellationToken cancellationToken)
         {
-            var strategy = db.CreateSerializableExecutionStrategy();
+            var strategy = db.CreateAccountExecutionStrategy();
             var result = await strategy.ExecuteAsync(
                 token => ReplayDeliveryOnceAsync(userId, deliveryId, token), cancellationToken);
 
@@ -37,8 +36,7 @@ namespace Relay.Controllers.ReplayDelivery
             Guid userId, Guid deliveryId, CancellationToken cancellationToken)
         {
             db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, cancellationToken);
+            await using var transaction = await db.BeginAccountTransactionAsync(userId, cancellationToken);
 
             var ownedDelivery = db.Deliveries.Where(delivery => delivery.UserId == userId && delivery.Id == deliveryId);
             var replayableDelivery = ownedDelivery.Where(delivery => delivery.Status == DeliveryStatus.Failed &&

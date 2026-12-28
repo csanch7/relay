@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -12,8 +13,27 @@ namespace Relay.Data
     {
         public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
-        public override IExecutionStrategy CreateSerializableExecutionStrategy()
-            => new SerializableExecutionStrategy(this);
+        public override IExecutionStrategy CreateAccountExecutionStrategy()
+            => new AccountExecutionStrategy(this);
+
+        public override async Task<IDbContextTransaction> BeginAccountTransactionAsync(
+            Guid userId, CancellationToken cancellationToken)
+        {
+            var transaction = await Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+            try
+            {
+                // Lock this account until commit or rollback, before reading its quotas or deliveries.
+                await Database.SqlQuery<int>(
+                    $"""SELECT 1 FROM "Users" WHERE "Id" = {userId} FOR NO KEY UPDATE""")
+                    .ToListAsync(cancellationToken);
+                return transaction;
+            }
+            catch
+            {
+                await transaction.DisposeAsync();
+                throw;
+            }
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -29,7 +49,7 @@ namespace Relay.Data
             deliveries.Property(delivery => delivery.DeliveredAt).HasConversion(utcTimestamp);
         }
 
-        private sealed class SerializableExecutionStrategy(PostgresRelayDbContext db)
+        private sealed class AccountExecutionStrategy(PostgresRelayDbContext db)
             : ExecutionStrategy(db, maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(1))
         {
             protected override bool ShouldRetryOn(Exception exception)

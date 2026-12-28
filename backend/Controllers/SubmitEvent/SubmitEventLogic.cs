@@ -1,4 +1,3 @@
-using System.Data;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Relay.Data;
@@ -38,7 +37,7 @@ namespace Relay.Controllers.SubmitEvent
             string idempotencyKey,
             CancellationToken cancellationToken)
         {
-            var strategy = db.CreateSerializableExecutionStrategy();
+            var strategy = db.CreateAccountExecutionStrategy();
             var result = await strategy.ExecuteAsync(
                 token => SubmitEventOnceAsync(request, ownerId, idempotencyKey, token),
                 cancellationToken);
@@ -60,8 +59,7 @@ namespace Relay.Controllers.SubmitEvent
         {
             // Each retry starts with a fresh transaction and discards failed tracked inserts.
             db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, cancellationToken);
+            await using var transaction = await db.BeginAccountTransactionAsync(ownerId, cancellationToken);
 
             var existing = await db.Deliveries.AsNoTracking()
                 .Where(delivery => delivery.UserId == ownerId && delivery.IdempotencyKey == idempotencyKey)

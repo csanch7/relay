@@ -9,7 +9,7 @@ namespace Relay.Controllers.ArchiveDestination
     {
         public async Task<bool> ArchiveDestination(Guid destinationId, Guid userId, CancellationToken cancellationToken)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using var transaction = await db.BeginAccountTransactionAsync(userId, cancellationToken);
             var destination = await db.Destinations.FirstOrDefaultAsync(
                 destination => destination.Id == destinationId && destination.UserId == userId, cancellationToken);
 
