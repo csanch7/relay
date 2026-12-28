@@ -20,7 +20,8 @@ namespace Relay.Controllers.GetOverviewStats
                 return Unauthorized();
             }
 
-            return Ok(await getOverviewStatsLogic.GetOverviewStats(userId, cancellationToken));
+            var stats = await getOverviewStatsLogic.GetOverviewStats(userId, cancellationToken);
+            return stats is null ? Unauthorized() : Ok(stats);
         }
     }
 }

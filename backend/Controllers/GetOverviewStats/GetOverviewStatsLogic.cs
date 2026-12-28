@@ -6,10 +6,21 @@ namespace Relay.Controllers.GetOverviewStats
 {
     public class GetOverviewStatsLogic(RelayDbContext db)
     {
-        public virtual async Task<GetOverviewStatsResponseDTO> GetOverviewStats(
+        public virtual async Task<GetOverviewStatsResponseDTO?> GetOverviewStats(
             Guid userId,
             CancellationToken cancellationToken = default)
         {
+            var user = await db.Users.AsNoTracking()
+                .SingleOrDefaultAsync(user => user.Id == userId, cancellationToken);
+            if (user is null)
+            {
+                return null;
+            }
+
+            DeliveryQuota.ResetExpiredPeriods(user, DateTime.UtcNow.Date);
+            var dailyLimit = (int)BasicTierLimits.WebhookDeliveriesPerDay;
+            var monthlyLimit = (int)BasicTierLimits.WebhookDeliveriesPerMonth;
+
             var today = DateTime.Today;
             var tomorrow = today.AddDays(1);
             var todayEvents = db.Deliveries.Where(evt =>
@@ -45,7 +56,11 @@ namespace Relay.Controllers.GetOverviewStats
                 P95LatencyMs = sampleCount == 0
                     ? null
                     : sortedLatencies[(int)Math.Ceiling(0.95 * sampleCount) - 1],
-                LatencySampleCount = sampleCount
+                LatencySampleCount = sampleCount,
+                DailyDeliveryLimit = dailyLimit,
+                DailyDeliveriesRemaining = Math.Clamp(dailyLimit - user.DailyWebhookDeliveries, 0, dailyLimit),
+                MonthlyDeliveryLimit = monthlyLimit,
+                MonthlyDeliveriesRemaining = Math.Clamp(monthlyLimit - user.MonthlyWebhookDeliveries, 0, monthlyLimit)
             };
         }
     }

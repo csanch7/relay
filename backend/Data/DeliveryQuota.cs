@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Relay.Data.Enums;
+using Relay.Data.Models;
 
 namespace Relay.Data
 {
@@ -24,20 +25,7 @@ namespace Relay.Data
                 return DeliveryQuotaResult.AccountNotFound;
             }
 
-            var today = DateTime.UtcNow.Date;
-            var monthStart = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-
-            if (user.DailyResetTime.Date < today)
-            {
-                user.DailyWebhookDeliveries = 0;
-                user.DailyResetTime = today;
-            }
-
-            if (user.MonthlyResetTime.Date < monthStart)
-            {
-                user.MonthlyWebhookDeliveries = 0;
-                user.MonthlyResetTime = monthStart;
-            }
+            ResetExpiredPeriods(user, DateTime.UtcNow.Date);
 
             if (user.DailyWebhookDeliveries + deliveryCount > (int)BasicTierLimits.WebhookDeliveriesPerDay)
             {
@@ -59,6 +47,23 @@ namespace Relay.Data
             user.DailyWebhookDeliveries += deliveryCount;
             user.MonthlyWebhookDeliveries += deliveryCount;
             return DeliveryQuotaResult.Accepted;
+        }
+
+        public static void ResetExpiredPeriods(User user, DateTime today)
+        {
+            var monthStart = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            if (user.DailyResetTime.Date < today)
+            {
+                user.DailyWebhookDeliveries = 0;
+                user.DailyResetTime = today;
+            }
+
+            if (user.MonthlyResetTime.Date < monthStart)
+            {
+                user.MonthlyWebhookDeliveries = 0;
+                user.MonthlyResetTime = monthStart;
+            }
         }
 
         public const string DailyLimitMessage = "You have reached your daily delivery limit. Try again tomorrow (UTC).";

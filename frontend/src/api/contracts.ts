@@ -90,6 +90,10 @@ export interface OverviewStats {
   averageLatencyMs: number | null
   p95LatencyMs: number | null
   latencySampleCount: number
+  dailyDeliveryLimit: number
+  dailyDeliveriesRemaining: number
+  monthlyDeliveryLimit: number
+  monthlyDeliveriesRemaining: number
 }
 
 export interface RegistrationRequest {
@@ -220,6 +224,10 @@ export function parseOverviewStats(value: unknown): OverviewStats {
     averageLatencyMs: readNullable(stats, 'averageLatencyMs', readNumber),
     p95LatencyMs: readNullable(stats, 'p95LatencyMs', readNumber),
     latencySampleCount: readNumber(stats, 'latencySampleCount'),
+    dailyDeliveryLimit: readNumber(stats, 'dailyDeliveryLimit'),
+    dailyDeliveriesRemaining: readNumber(stats, 'dailyDeliveriesRemaining'),
+    monthlyDeliveryLimit: readNumber(stats, 'monthlyDeliveryLimit'),
+    monthlyDeliveriesRemaining: readNumber(stats, 'monthlyDeliveriesRemaining'),
   }
 }
 

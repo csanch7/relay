@@ -4,6 +4,7 @@ import type {
   OverviewStats as Stats,
 } from '../api/contracts'
 import DeliveriesByStatus from '../components/DeliveriesByStatus'
+import DeliveryQuota from '../components/DeliveryQuota'
 import OverviewStats from '../components/OverviewStats'
 import RecentDeliveries from '../components/RecentDeliveries'
 import WorkspaceIcon from '../components/WorkspaceIcon'
@@ -69,7 +70,18 @@ function OverviewPage() {
           {stats === 'loading' || refreshing ? 'Refreshing…' : 'Refresh'}
         </button>
       </header>
-      <OverviewStats stats={stats} onRetry={refresh} refreshing={refreshing} />
+      <div className="overview-summary">
+        <OverviewStats
+          stats={stats}
+          onRetry={refresh}
+          refreshing={refreshing}
+        />
+        <DeliveryQuota
+          stats={stats}
+          onRetry={refresh}
+          refreshing={refreshing}
+        />
+      </div>
       <div className="overview-operations">
         <div className="overview-status-events">
           <DeliveriesByStatus

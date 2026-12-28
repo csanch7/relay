@@ -190,6 +190,9 @@ test('registers, creates a destination, views a failed delivery and replays it',
   await page.getByRole('link', { name: 'Continue to sign in' }).click()
   await signIn(page, email)
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  const quota = page.getByRole('region', { name: 'Delivery quota' })
+  await expect(quota).toContainText('200 of 200 remaining')
+  await expect(quota).toContainText('5,000 of 5,000 remaining')
   await page.getByRole('link', { name: 'Destinations', exact: true }).click()
   const dialog = await openDestinationForm(
     page,
@@ -236,6 +239,17 @@ test('registers, creates a destination, views a failed delivery and replays it',
   await expect(
     page.getByText('Previous failure:', { exact: false }),
   ).toHaveCount(0)
+  await page.getByRole('link', { name: 'Overview', exact: true }).click()
+  await expect(quota).toContainText('198 of 200 remaining')
+  await expect(quota).toContainText('4,998 of 5,000 remaining')
+  relay.db
+    .prepare(
+      'UPDATE Users SET DailyWebhookDeliveries = 144, MonthlyWebhookDeliveries = 2150',
+    )
+    .run()
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(quota).toContainText('56 of 200 remaining')
+  await expect(quota).toContainText('2,850 of 5,000 remaining')
 })
 
 test('searches and filters delivery history and resets pagination', async ({

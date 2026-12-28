@@ -830,6 +830,15 @@ base(
         .get()
 
     setUsage.run(15, previousDay, 20, monthStart)
+    const beforeReset = await request.get('/api/deliveries/stats')
+    expect(beforeReset.status()).toBe(200)
+    expect(await beforeReset.json()).toMatchObject({
+      dailyDeliveryLimit: 200,
+      dailyDeliveriesRemaining: 200,
+      monthlyDeliveryLimit: 5000,
+      monthlyDeliveriesRemaining: 4980,
+    })
+    expect(usage()).toMatchObject({ daily: 15, monthly: 20 })
     const eventKey = await submitEvent(request, apiKey, eventType)
     expect(usage()).toMatchObject({
       daily: 2,
@@ -842,8 +851,18 @@ base(
       (await sendEvent(request, apiKey, eventType, eventKey)).status(),
     ).toBe(202)
     expect(usage()).toMatchObject({ daily: 2, monthly: 22 })
+    const afterSubmission = await request.get('/api/deliveries/stats')
+    expect(await afterSubmission.json()).toMatchObject({
+      dailyDeliveriesRemaining: 198,
+      monthlyDeliveriesRemaining: 4978,
+    })
 
     setUsage.run(200, previousDay, 5000, previousMonth)
+    const afterReset = await request.get('/api/deliveries/stats')
+    expect(await afterReset.json()).toMatchObject({
+      dailyDeliveriesRemaining: 200,
+      monthlyDeliveriesRemaining: 5000,
+    })
     await submitEvent(request, apiKey, eventType)
     expect(usage()).toMatchObject({
       daily: 2,
