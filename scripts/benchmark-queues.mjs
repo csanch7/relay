@@ -21,6 +21,8 @@ const idleGapMs = 1200
 const rounds = 3
 const slowDelayMs = 12_000
 const rabbitLoad = process.argv.includes('--rabbitmq-3000')
+const sqsLoad = process.argv.includes('--sqs-3000')
+const loadBenchmark = rabbitLoad || sqsLoad
 const loadAccounts = 15
 const loadEventsPerAccount = 200
 const loadBurstSize = 10
@@ -63,6 +65,7 @@ async function stopApp(app) {
 async function runProvider(provider, env) {
   const attempts = new Map()
   let logs = ''
+  let errorLogs = ''
   let origin
   const receiver = createServer(async (request, response) => {
     try {
@@ -94,13 +97,19 @@ async function runProvider(provider, env) {
 
   async function startApp() {
     logs = ''
+    errorLogs = ''
     app = spawn('dotnet', ['backend/bin/Release/net10.0/Relay.dll'], {
       cwd: root,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     for (const stream of [app.stdout, app.stderr]) {
-      stream.on('data', (chunk) => { logs = (logs + chunk).slice(-24_000) })
+      stream.on('data', (chunk) => {
+        logs = (logs + chunk).slice(-24_000)
+        if (/fail:|warn:|Exception/.test(chunk.toString())) {
+          errorLogs = (errorLogs + chunk).slice(-24_000)
+        }
+      })
     }
     const appError = new Promise((_, reject) => app.once('error', reject))
     origin = await Promise.race([
@@ -155,8 +164,22 @@ async function runProvider(provider, env) {
   }
 
   const pickupMs = (receipt) => receipt.arrivedAt - receipt.submittedAt
-  const waitForReceipts = (receipts) =>
-    until(() => receipts.every((receipt) => receipt.respondedAt), 'accepted deliveries to reach the receiver')
+  async function waitForReceipts(receipts) {
+    let nextUpdate = performance.now() + 10_000
+    let received = 0
+    try {
+      await until(() => {
+        received = receipts.filter((receipt) => receipt.respondedAt).length
+        if (loadBenchmark && performance.now() >= nextUpdate && received < receipts.length) {
+          console.error(`${provider}: waiting for wave deliveries (${received}/${receipts.length} received)`)
+          nextUpdate = performance.now() + 10_000
+        }
+        return received === receipts.length
+      }, 'accepted deliveries to reach the receiver', loadBenchmark ? 180_000 : 30_000)
+    } catch (error) {
+      throw new Error(`${error.message} (${received}/${receipts.length} received)`)
+    }
+  }
   const duplicateReceipts = (receipts) =>
     receipts.reduce((total, receipt) => total + Math.max(0, receipt.count - 1), 0)
 
@@ -173,7 +196,7 @@ async function runProvider(provider, env) {
     return submitted.flat()
   }
 
-  async function runRabbitLoad() {
+  async function runLoadBenchmark() {
     const keys = []
     for (let index = 0; index < loadAccounts; index++) {
       // Registration allows five sign-ups per IP per process. Reset that window only during setup.
@@ -191,11 +214,12 @@ async function runProvider(provider, env) {
     for (let wave = 0; wave < waveCount; wave++) {
       await sleep(Math.max(0, startedAt + wave * loadBurstIntervalMs - performance.now()))
       const receipts = await submitBurst(keys, loadBurstSize, performance.now())
-      await waitForReceipts(receipts)
       deliveries.push(...receipts)
-      console.error(`${provider}: wave ${wave + 1}/${waveCount}, ${deliveries.length} received, ${limited} rate limited`)
+      const received = deliveries.filter((receipt) => receipt.respondedAt).length
+      console.error(`${provider}: wave ${wave + 1}/${waveCount}, ${deliveries.length} accepted, ${received} received, ${limited} rate limited`)
     }
 
+    await waitForReceipts(deliveries)
     const elapsedMs = Math.max(...deliveries.map((receipt) => receipt.respondedAt)) - startedAt
     await sleep(duplicateObservationMs)
     if (deliveries.length !== loadAccounts * loadEventsPerAccount) process.exitCode = 1
@@ -212,7 +236,7 @@ async function runProvider(provider, env) {
 
   try {
     await startApp()
-    if (rabbitLoad) return await runRabbitLoad()
+    if (loadBenchmark) return await runLoadBenchmark()
     const probeKey = await register(0)
     const burstKeys = []
     for (let i = 1; i <= burstAccounts; i++) burstKeys.push(await register(i))
@@ -268,7 +292,7 @@ async function runProvider(provider, env) {
       slowTests,
     }
   } catch (error) {
-    throw new Error(`${provider}: ${error.message}\n${logs.split('\n').filter((line) => /fail:|warn:|Exception/.test(line)).slice(-8).join('\n')}`)
+    throw new Error(`${provider}: ${error.message}\n${(errorLogs + logs).split('\n').filter((line) => /fail:|warn:|Exception/.test(line)).slice(-12).join('\n')}`)
   } finally {
     if (app) await stopApp(app)
     receiver.closeAllConnections()
@@ -325,7 +349,8 @@ try {
 
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('AWS_')))
   const results = []
-  for (const provider of rabbitLoad ? ['rabbitmq'] : ['sqs', 'rabbitmq']) {
+  const providers = rabbitLoad ? ['rabbitmq'] : sqsLoad ? ['sqs'] : ['sqs', 'rabbitmq']
+  for (const provider of providers) {
     const database = `relay_${provider}`
     docker('exec', postgres, 'createdb', '-U', 'postgres', database)
     results.push(await runProvider(provider, {
@@ -351,7 +376,7 @@ try {
     ...(rabbitLoad ? {} : { region }),
     topology: rabbitLoad ? 'Local Relay, receiver, PostgreSQL and RabbitMQ.' :
       'Local Relay, receiver, PostgreSQL and RabbitMQ. Real AWS SQS over the network.',
-    configuration: rabbitLoad ?
+    configuration: loadBenchmark ?
       { loadAccounts, loadEventsPerAccount, loadBurstSize, loadBurstIntervalMs, burstIntervalMs, duplicateObservationMs } :
       { burstAccounts, eventsPerAccount, burstIntervalMs, idleSamples, idleGapMs, rounds, slowDelayMs },
     results,
